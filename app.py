@@ -4,10 +4,13 @@ Streamlit Custom UI Version - Fixed Layout
 """
 
 # ── ChromaDB Streamlit Cloud Fix ──
-__import__('pysqlite3')
 import sys
 import os
-sys.modules['sqlite3'] = sys.modules.pop('pysqlite3')
+try:
+    __import__('pysqlite3')
+    sys.modules['sqlite3'] = sys.modules.pop('pysqlite3')
+except ImportError:
+    pass
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 import streamlit as st
@@ -293,7 +296,7 @@ elif st.session_state.screen == "research":
     )
     
     # ── Top Nav (using Streamlit columns cleanly) ──
-    col_logo, col_space, col_new, col_home = st.columns([4, 4, 1.2, 1.2], vertical_alignment="center")
+    col_logo, col_space, col_new, col_home = st.columns([4, 4, 1.2, 1.2])
     
     with col_logo:
         st.markdown("<div style='font-family:Syne; font-weight:800; font-size:1.4rem; background:linear-gradient(135deg, #a5b4fc, #c4b5fd); -webkit-background-clip:text; -webkit-text-fill-color:transparent;'>⬡ ResearchMind</div>", unsafe_allow_html=True)
