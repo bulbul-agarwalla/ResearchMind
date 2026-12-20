@@ -85,6 +85,15 @@ def begin_research(query: str, display_title: str | None = None):
     st.rerun()
 
 
+def friendly_topic_title(query: str) -> str:
+    prefix = "Real estate due diligence for "
+    if query.startswith(prefix) and " in " in query:
+        location = query.split(" in ", 1)[1].split(":", 1)[0].strip()
+        if location:
+            return f"Property brief · {location}"
+    return query
+
+
 def display_report(report: str):
     st.markdown(report or "No report was generated.", unsafe_allow_html=False)
 
@@ -324,7 +333,7 @@ def show_home():
             item_col, button_col = st.columns([5, 1.2], vertical_alignment="center")
             with item_col:
                 created = item.get("created", datetime.now().isoformat())
-                st.markdown(f'<div class="history-card"><div class="history-query">{html.escape(item.get("query", "Research report"))}</div><div class="history-meta">{html.escape(created[:16].replace("T", " · "))} · {len(item.get("result", {}).get("sources", []))} sources</div></div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="history-card"><div class="history-query">{html.escape(friendly_topic_title(item.get("query", "Research report")))}</div><div class="history-meta">{html.escape(created[:16].replace("T", " · "))} · {len(item.get("result", {}).get("sources", []))} sources</div></div>', unsafe_allow_html=True)
             with button_col:
                 if st.button("Open", key=f"history_open_{item['id']}", use_container_width=True):
                     st.session_state.active_report = item
@@ -369,7 +378,7 @@ def show_workspace():
 
     if st.session_state.get("history_read_only") and st.session_state.active_report:
         item = st.session_state.active_report
-        query = item.get("query", "Past report")
+        query = friendly_topic_title(item.get("query", "Past report"))
         result = item.get("result", {})
         sources = result.get("sources", [])
         st.markdown('<div class="eyebrow">FROM YOUR RECENT REPORTS</div>', unsafe_allow_html=True)
@@ -378,7 +387,7 @@ def show_workspace():
             st.session_state.history_read_only = False
             st.rerun()
     else:
-        query = st.session_state.topic or "Your research desk"
+        query = friendly_topic_title(st.session_state.topic or "Your research desk")
         result = st.session_state.get("active_result", {}) or {}
         sources = st.session_state.sources
         st.markdown('<div class="eyebrow">RESEARCH WORKSPACE</div>', unsafe_allow_html=True)
