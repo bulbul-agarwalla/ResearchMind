@@ -7,6 +7,7 @@ from datetime import datetime
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 import re
+import textwrap
 
 
 class ResearchPDF(FPDF):
@@ -44,6 +45,17 @@ def _clean_markdown(text: str) -> str:
     return text.strip()
 
 
+def _pdf_text(text: str) -> str:
+    """Normalize Unicode spacing and split exceptionally long tokens for Helvetica."""
+    text = str(text).replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
+    text = text.replace("\u2011", "-").replace("\u2013", "-").replace("\u2014", "-")
+    text = text.encode("latin-1", errors="replace").decode("latin-1")
+    return "\n".join(
+        " ".join(textwrap.wrap(line, width=48, break_long_words=True, break_on_hyphens=True))
+        for line in text.splitlines()
+    )
+
+
 def _section_header(pdf: FPDF, title: str):
     """Render a styled section header."""
     pdf.set_fill_color(25, 25, 60)
@@ -59,9 +71,9 @@ def _body_text(pdf: FPDF, text: str):
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(40, 40, 40)
     clean = _clean_markdown(text)
-    # Encode safely — FPDF latin-1 subset
-    safe = clean.encode("latin-1", errors="replace").decode("latin-1")
-    pdf.multi_cell(0, 6, safe)
+    safe = _pdf_text(clean)
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, 6, safe, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(2)
 
 
@@ -82,9 +94,9 @@ def generate_pdf(response_dict: dict) -> bytes:
         PDF as bytes for st.download_button
     """
     pdf = ResearchPDF()
+    pdf.set_margins(20, 20, 20)
     pdf.set_auto_page_break(auto=True, margin=20)
     pdf.add_page()
-    pdf.set_margins(20, 20, 20)
 
     sections = response_dict.get("sections", {})
     sources = response_dict.get("sources", [])
@@ -99,8 +111,9 @@ def generate_pdf(response_dict: dict) -> bytes:
 
     # Pull original query from first sub_question context or sections
     query_text = response_dict.get("query", "Research Query")
-    safe_query = query_text.encode("latin-1", errors="replace").decode("latin-1")
-    pdf.multi_cell(0, 8, f"  {safe_query}", fill=True)
+    safe_query = _pdf_text(query_text)
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, 8, f"  {safe_query}", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(4)
 
     # ── Sub-Questions ─────────────────────────────────────────────────────
@@ -109,8 +122,9 @@ def generate_pdf(response_dict: dict) -> bytes:
         pdf.set_font("Helvetica", "", 10)
         pdf.set_text_color(40, 40, 40)
         for i, sq in enumerate(sub_questions, 1):
-            safe_sq = sq.encode("latin-1", errors="replace").decode("latin-1")
-            pdf.multi_cell(0, 6, f"  {i}. {safe_sq}")
+            safe_sq = _pdf_text(sq)
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 6, f"  {i}. {safe_sq}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.ln(3)
 
     # ── Executive Summary ─────────────────────────────────────────────────
@@ -132,9 +146,10 @@ def generate_pdf(response_dict: dict) -> bytes:
             # Strip leading markdown bullet characters
             clean_line = re.sub(r"^[-*•]\s*", "", line)
             clean_line = _clean_markdown(clean_line)
-            safe_line = clean_line.encode("latin-1", errors="replace").decode("latin-1")
+            safe_line = _pdf_text(clean_line)
             if safe_line:
-                pdf.multi_cell(0, 6, f"  {count}. {safe_line}")
+                pdf.set_x(pdf.l_margin)
+                pdf.multi_cell(pdf.epw, 6, f"  {count}. {safe_line}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
                 count += 1
         pdf.ln(3)
 
