@@ -2,6 +2,7 @@
 
 import html
 import os
+import re
 import sys
 from datetime import datetime
 from urllib.parse import urlparse
@@ -95,7 +96,9 @@ def friendly_topic_title(query: str) -> str:
 
 
 def display_report(report: str):
-    st.markdown(report or "No report was generated.", unsafe_allow_html=False)
+    report = report or "No report was generated."
+    report = re.sub(r"\s*<br\s*/?>\s*", " · ", report, flags=re.IGNORECASE)
+    st.markdown(report, unsafe_allow_html=False)
 
 
 # ── Shared visual system ──────────────────────────────────────────────────────
@@ -119,6 +122,17 @@ st.markdown(
     [data-testid="stChatInputContainer"] button { color:#c8b7fb !important; }
     [data-testid="stChatInputContainer"]:focus-within { border-color:rgba(188,164,255,.52) !important; }
     [data-testid="stDownloadButton"] button { width:100%; border-radius:11px; background:rgba(255,255,255,.04); }
+    [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { min-width:0 !important; }
+    [data-testid="stMarkdownContainer"] { min-width:0 !important; max-width:100% !important; overflow-wrap:anywhere; }
+    [data-testid="stMarkdownContainer"] table { display:block !important; width:100% !important; max-width:100% !important; table-layout:fixed !important; overflow-x:auto !important; border-collapse:separate; border-spacing:0; }
+    [data-testid="stMarkdownContainer"] th,[data-testid="stMarkdownContainer"] td { min-width:0 !important; padding:.68rem .72rem !important; border:1px solid rgba(255,255,255,.075) !important; color:#c9c8d3 !important; font-size:.76rem !important; line-height:1.58 !important; vertical-align:top !important; white-space:normal !important; overflow-wrap:anywhere !important; word-break:break-word; }
+    [data-testid="stMarkdownContainer"] th { background:rgba(145,119,216,.14) !important; color:#e3dcf4 !important; font-weight:700 !important; }
+    [data-testid="stMarkdownContainer"] td { background:rgba(255,255,255,.018) !important; }
+    [data-testid="stMarkdownContainer"] th:nth-child(1),[data-testid="stMarkdownContainer"] td:nth-child(1) { width:30% !important; }
+    [data-testid="stMarkdownContainer"] th:nth-child(2),[data-testid="stMarkdownContainer"] td:nth-child(2) { width:38% !important; }
+    [data-testid="stMarkdownContainer"] th:nth-child(3),[data-testid="stMarkdownContainer"] td:nth-child(3) { width:32% !important; }
+    [data-testid="stVerticalBlockBorderWrapper"] { border:1px solid rgba(255,255,255,.075) !important; border-radius:19px !important; background:linear-gradient(145deg,rgba(19,24,38,.94),rgba(14,18,29,.94)) !important; }
+    [data-testid="stVerticalBlockBorderWrapper"] > div { padding:1.1rem clamp(.8rem,2vw,1.4rem) !important; }
     [data-testid="stTabs"] [data-baseweb="tab-list"] { gap:.35rem; background:transparent; }
     [data-testid="stTabs"] [data-baseweb="tab"] { height:2.6rem; padding:0 .9rem; border-radius:10px; color:#9699aa; }
     [data-testid="stTabs"] [aria-selected="true"] { color:#e9e2ff !important; background:rgba(166,139,238,.1) !important; }
@@ -171,6 +185,8 @@ st.markdown(
     .report-surface h2:first-child { margin-top:.3rem; }
     .report-surface p,.report-surface li { color:#c7c6d1; font-size:.9rem; line-height:1.78; }
     .report-surface li { margin:.4rem 0; }
+    .followup-callout { padding:.85rem 1rem; margin:0 0 .7rem; border:1px solid rgba(179,154,247,.16); border-radius:14px; background:linear-gradient(110deg,rgba(125,96,190,.1),rgba(255,255,255,.02)); }
+    .followup-callout strong { display:block; margin-top:.3rem; color:#e6e0f2; font-size:.84rem; font-weight:600; line-height:1.55; }
     .report-surface a { color:#c4adff; text-underline-offset:3px; }
     .report-surface blockquote { border-left:2px solid #a78ce8; color:#bdb8cc; }
     .source-panel { padding:1rem; border:1px solid var(--line); border-radius:18px; background:rgba(15,19,31,.75); }
@@ -227,7 +243,7 @@ def render_source_cards(sources, sort_mode="Highest credibility", query=""):
 
     for index, (score, source) in enumerate(ranked, 1):
         title = html.escape(str(source.get("title") or "Untitled source"))
-        url = str(source.get("url") or "#")
+        url = str(source.get("url") or source.get("source") or "#")
         safe_url = html.escape(url, quote=True)
         domain = html.escape(urlparse(url).netloc or "Open source")
         st.markdown(
@@ -417,21 +433,21 @@ def show_workspace():
             with st.spinner("ResearchMind is working through your question"):
                 pass
         elif st.session_state.get("history_read_only") and st.session_state.active_report:
-            st.markdown('<div class="report-surface">', unsafe_allow_html=True)
-            display_report(result.get("report", ""))
-            st.markdown("</div>", unsafe_allow_html=True)
+            with st.container(border=True):
+                display_report(result.get("report", ""))
         elif st.session_state.get("active_result"):
-            st.markdown('<div class="report-surface">', unsafe_allow_html=True)
-            display_report(st.session_state.active_result.get("report", ""))
-            st.markdown("</div>", unsafe_allow_html=True)
+            if st.session_state.active_result.get("is_followup"):
+                last_question = next((message.get("content", "") for message in reversed(st.session_state.messages) if message.get("role") == "user"), "Follow-up research")
+                st.markdown(f'<div class="followup-callout"><span class="eyebrow">FOLLOW-UP ANSWER</span><strong>{html.escape(last_question)}</strong></div>', unsafe_allow_html=True)
+            with st.container(border=True):
+                display_report(st.session_state.active_result.get("report", ""))
         else:
             for message in st.session_state.messages:
                 if message["role"] == "user":
                     st.markdown(f'<div style="display:flex;justify-content:flex-end"><div class="report-surface" style="max-width:84%;margin:.5rem 0;background:rgba(105,81,170,.15)">{html.escape(message["content"])}</div></div>', unsafe_allow_html=True)
                 else:
-                    st.markdown('<div class="report-surface">', unsafe_allow_html=True)
-                    display_report(message["content"])
-                    st.markdown("</div>", unsafe_allow_html=True)
+                    with st.container(border=True):
+                        display_report(message["content"])
 
         if st.session_state.get("active_result") and not st.session_state.get("history_read_only"):
             export_cols = st.columns([1, 1, 3])
@@ -495,7 +511,8 @@ def show_workspace():
                 vector_store=st.session_state.vector_store,
             )
         st.session_state.active_result = result
-        st.session_state.sources = result.get("sources", [])
+        if not result.get("is_followup"):
+            st.session_state.sources = result.get("sources", [])
         st.session_state.messages.append({"role": "assistant", "content": result.get("report", "No report generated.")})
         st.session_state.is_loading = False
         if not result.get("error"):
