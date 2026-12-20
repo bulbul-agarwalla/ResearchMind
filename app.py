@@ -88,7 +88,7 @@ def begin_research(query: str, display_title: str | None = None):
 def friendly_topic_title(query: str) -> str:
     prefix = "Real estate due diligence for "
     if query.startswith(prefix) and " in " in query:
-        location = query.split(" in ", 1)[1].split(":", 1)[0].strip()
+        location = query.rsplit(" in ", 1)[1].split(":", 1)[0].strip()
         if location:
             return f"Property brief · {location}"
     return query
