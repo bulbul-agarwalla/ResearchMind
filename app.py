@@ -42,6 +42,7 @@ if "sources" not in st.session_state:
     st.session_state.sources = []
 if "topic" not in st.session_state:
     st.session_state.topic = ""
+    st.session_state.display_topic = False
 if "active_report" not in st.session_state:
     st.session_state.active_report = None
 if "active_result" not in st.session_state:
@@ -71,11 +72,12 @@ def reset_research_session():
     st.session_state.vector_store = VectorStore(session_id=st.session_state.session_id)
 
 
-def begin_research(query: str):
+def begin_research(query: str, display_title: str | None = None):
     query = query.strip()
     if not query:
         return
-    st.session_state.topic = query
+    st.session_state.topic = display_title or query
+    st.session_state.display_topic = display_title is not None
     st.session_state.active_report = None
     st.session_state.messages.append({"role": "user", "content": query})
     st.session_state.is_loading = True
@@ -137,6 +139,15 @@ st.markdown(
     .feature-icon { display:grid; place-items:center; width:34px; height:34px; margin-bottom:.8rem; border-radius:11px; color:#ccbaff; background:rgba(148,117,238,.12); font-size:.94rem; }
     .feature-card strong { display:block; color:#eeecf5; font-size:.88rem; }
     .feature-card p { margin:.32rem 0 0; color:#9091a0; font-size:.75rem; line-height:1.55; }
+    .property-lens { padding:1.35rem clamp(1rem,2.4vw,2rem); border:1px solid rgba(168,229,200,.17); border-radius:20px; background:radial-gradient(ellipse at 92% 0%,rgba(93,155,127,.13),transparent 38%),linear-gradient(135deg,rgba(19,29,34,.92),rgba(15,19,30,.95)); }
+    .property-lens h2 { margin:.38rem 0 .4rem; color:#f2f0f6; font:700 1.55rem 'Syne',sans-serif; letter-spacing:-.045em; }
+    .property-lens p { max-width:760px; margin:0 0 1rem; color:#a6a8b2; font-size:.84rem; line-height:1.65; }
+    .property-tag { display:inline-flex; margin:.25rem .3rem .1rem 0; padding:.35rem .58rem; border:1px solid rgba(168,229,200,.14); border-radius:999px; color:#b9dfcb; background:rgba(114,173,140,.07); font-size:.66rem; }
+    .checklist-card { padding:1rem; margin:.85rem 0; border:1px solid rgba(168,229,200,.16); border-radius:15px; background:linear-gradient(145deg,rgba(22,32,35,.86),rgba(16,21,30,.92)); }
+    .checklist-card h3 { margin:0 0 .2rem; color:#e9f2ec; font:700 .95rem 'Syne',sans-serif; }
+    .checklist-card p { margin:0 0 .55rem; color:#929ba0; font-size:.7rem; }
+    .checklist-progress { height:5px; overflow:hidden; margin:.4rem 0 .65rem; border-radius:9px; background:rgba(255,255,255,.08); }
+    .checklist-progress span { display:block; height:100%; border-radius:9px; background:linear-gradient(90deg,#6cb88c,#b6e5c8); }
     .stat-card { padding:1rem 1.05rem; border:1px solid var(--line); border-radius:14px; background:rgba(255,255,255,.025); }
     .stat-value { color:#f1eef8; font:700 1.45rem 'Syne',sans-serif; }
     .stat-label { margin-top:.2rem; color:#898b9a; font-size:.69rem; text-transform:uppercase; letter-spacing:.1em; }
@@ -258,6 +269,36 @@ def show_home():
             <div class="orbit-core">⌘</div><div class="art-caption"><span>SEARCH → VERIFY → SYNTHESIZE</span><span>01 / 03</span></div></div>''',
             unsafe_allow_html=True,
         )
+
+    st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+    st.markdown(
+        '<div class="property-lens"><span class="eyebrow" style="color:#a9d8bb">BUILT FOR REAL ESTATE RESEARCH</span>'
+        '<h2>Meet Property Lens</h2><p>Turn a neighbourhood or property question into an evidence-led due diligence brief. Explore market signals, rental demand, infrastructure, climate exposure and planning context with sources beside the report.</p>'
+        '<span class="property-tag">Market signals</span><span class="property-tag">Rental demand</span><span class="property-tag">Infrastructure</span><span class="property-tag">Climate risk</span><span class="property-tag">Planning context</span></div>',
+        unsafe_allow_html=True,
+    )
+    with st.form("property_lens_form", clear_on_submit=False):
+        property_cols = st.columns([1.35, 1, 1.25, .85], vertical_alignment="bottom")
+        with property_cols[0]:
+            property_location = st.text_input("Location", placeholder="e.g. Whitefield, Bengaluru")
+        with property_cols[1]:
+            property_type = st.selectbox("Property type", ["Residential", "Commercial", "Land", "Rental market"])
+        with property_cols[2]:
+            property_goal = st.selectbox("Research goal", ["Buying due diligence", "Investment outlook", "Rental demand", "Area comparison"])
+        with property_cols[3]:
+            run_property_lens = st.form_submit_button("Build brief ↗", use_container_width=True)
+    if run_property_lens:
+        if not property_location.strip():
+            st.warning("Add a city or neighbourhood to start the Property Lens brief.")
+        else:
+            property_query = (
+                f"Real estate due diligence for {property_type.lower()} in {property_location.strip()}: "
+                f"{property_goal.lower()}. Research recent market price and supply signals, rental demand and yields where credible data exists, "
+                "planned and existing transport/infrastructure, climate and environmental hazards, and relevant planning/zoning or regulatory context. "
+                "Separate verified facts from estimates, note data gaps and conflicting evidence, state source dates, and avoid inventing property-specific prices or legal conclusions."
+            )
+            reset_research_session()
+            begin_research(property_query, display_title=f"Property brief · {property_location.strip()}")
 
     st.markdown("<div style='height:40px'></div>", unsafe_allow_html=True)
     st.markdown('<h2 class="section-title">A better way to do the first hour of research.</h2><p class="section-copy">A useful answer starts with careful searching and stays connected to its sources.</p>', unsafe_allow_html=True)
@@ -417,6 +458,15 @@ def show_workspace():
         with st.expander("How source credibility is assessed"):
             st.write("Scores combine recency, relevance to the question, and domain quality. Open each source to review the original material and context.")
 
+        is_property_research = any(term in query.casefold() for term in ("real estate", "property", "rental demand", "neighbourhood", "neighborhood", "land due diligence"))
+        if is_property_research and not st.session_state.get("history_read_only"):
+            checks = ["Comparable market evidence reviewed", "Rental demand and supply checked", "Infrastructure timeline verified", "Flood and climate exposure checked", "Planning and title checks confirmed"]
+            done = sum(bool(st.session_state.get(f"property_check_{i}", False)) for i in range(len(checks)))
+            st.markdown(f'<div class="checklist-card"><h3>Property review checklist</h3><p>{done} of {len(checks)} review steps marked complete</p><div class="checklist-progress"><span style="width:{done / len(checks) * 100:.0f}%"></span></div></div>', unsafe_allow_html=True)
+            for index, item in enumerate(checks):
+                st.checkbox(item, key=f"property_check_{index}")
+            st.caption("Research support only. Confirm legal, title and financial details with qualified local professionals.")
+
     if not st.session_state.get("history_read_only"):
         prompt = st.chat_input("Ask a follow-up or research a new angle…")
         if prompt:
@@ -442,7 +492,8 @@ def show_workspace():
         if not result.get("error"):
             st.session_state.report_history.insert(0, {
                 "id": uuid4().hex[:10],
-                "query": user_query,
+                "query": (st.session_state.topic if st.session_state.get("display_topic") else user_query) or user_query,
+                "research_query": user_query,
                 "created": datetime.now().isoformat(timespec="minutes"),
                 "result": result,
             })
