@@ -123,9 +123,8 @@ Generate a comprehensive, structured research report following the exact format 
 
     try:
         models_to_try = [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-70b-versatile", 
-            "gemma2-9b-it"
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b"
         ]
         
         response = None
@@ -223,9 +222,8 @@ Please answer the follow-up question based strictly on the above context."""
 
     try:
         models_to_try = [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-70b-versatile", 
-            "gemma2-9b-it"
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b"
         ]
         
         response = None
