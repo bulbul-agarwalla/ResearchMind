@@ -121,6 +121,15 @@ if st.session_state.screen == "landing":
         """
         <style>
         .block-container { padding: 0 !important; max-width: 100% !important; }
+        [data-testid="stAppViewContainer"] { overflow-x: hidden; }
+        .landing-shell { max-width: 1120px; margin: 0 auto; padding: 0 2rem; }
+        .landing-kicker { display:inline-flex; align-items:center; gap:10px; padding:8px 14px; border:1px solid rgba(196,181,253,.2); border-radius:999px; background:rgba(109,40,217,.1); color:#d8ccff; font-size:.78rem; letter-spacing:.12em; text-transform:uppercase; }
+        .landing-kicker:before { content:''; width:7px; height:7px; border-radius:50%; background:#a78bfa; box-shadow:0 0 14px #a78bfa; }
+        .landing-title { max-width:900px; margin:26px auto 18px; font-family:'Syne',sans-serif; font-size:clamp(3rem,8vw,6.3rem); font-weight:800; letter-spacing:-.065em; line-height:.98; background:linear-gradient(135deg,#fff 15%,#d8ccff 58%,#8da4ff); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        .landing-copy { max-width:630px; margin:0 auto; color:rgba(218,216,235,.68); font-size:clamp(1rem,2vw,1.16rem); line-height:1.75; }
+        .landing-proof { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin:34px auto 0; }
+        .landing-proof span { border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.035); color:rgba(224,220,241,.72); padding:9px 14px; border-radius:999px; font-size:.82rem; }
+        @media (max-width: 640px) { .landing-shell { padding:0 1.25rem; } .landing-title { letter-spacing:-.045em; } .landing-proof { gap:8px; } .landing-proof span { font-size:.75rem; padding:8px 11px; } }
         .bg-orbs {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
@@ -176,42 +185,28 @@ if st.session_state.screen == "landing":
         unsafe_allow_html=True
     )
     
-    st.markdown("<div style='height: 20vh;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height: clamp(5rem, 14vh, 9rem);'></div>", unsafe_allow_html=True)
     
     st.markdown(
         """
-        <div style="position: relative; z-index: 1; text-align: center; animation: fadeUp 1s ease-out; padding: 0 2rem;">
-            <div style="display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); padding: 6px 16px; border-radius: 100px; font-size: 0.85rem; color: rgba(200,190,230,0.8); margin-bottom: 2rem;">
-                <div style="width: 8px; height: 8px; background: #8b5cf6; border-radius: 50%; box-shadow: 0 0 10px #8b5cf6; animation: pulse 2s infinite;"></div>
-                AI Research Intelligence
-            </div>
-            <h1 style="font-family: 'Syne', sans-serif; font-weight: 800; font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.1; margin: 0 0 1.5rem 0; background: linear-gradient(135deg, #ffffff 0%, #c4b5fd 50%, #818cf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Research at the<br>speed of thought</h1>
-            <p style="font-size: 1.2rem; color: rgba(200,190,230,0.7); max-width: 600px; margin: 0 auto 3rem auto; line-height: 1.6;">Multi-angle search, credibility scoring, and AI synthesis to uncover the truth hidden in the noise.</p>
+        <div class="landing-shell" style="position:relative; z-index:1; text-align:center; animation:fadeUp .8s ease-out;">
+            <div class="landing-kicker">A clearer way to explore</div>
+            <h1 class="landing-title">Good questions<br>deserve real research.</h1>
+            <p class="landing-copy">Explore a topic from multiple angles. ResearchMind finds web sources, weighs their credibility, and brings the evidence together in one readable report.</p>
+            <div class="landing-proof"><span>↗ Live web research</span><span>◎ Credibility signals</span><span>✦ Cited synthesis</span><span>↻ Context-aware follow-ups</span></div>
         </div>
         """,
         unsafe_allow_html=True
     )
     
     # Render Streamlit Button safely in columns
-    _, col_btn, _ = st.columns([1, 0.3, 1])
+    _, col_btn, _ = st.columns([1, 1.5, 1])
     with col_btn:
         if st.button("Start Researching →", use_container_width=True):
             st.session_state.screen = "research"
             st.rerun()
             
-    st.markdown("<div style='height: 10vh;'></div>", unsafe_allow_html=True)
-    
-    st.markdown(
-        """
-        <div style="position: relative; z-index: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; padding: 0 2rem;">
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: rgba(200,190,230,0.6);">Live web sources</div>
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: rgba(200,190,230,0.6);">AI synthesis</div>
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: rgba(200,190,230,0.6);">Credibility scoring</div>
-            <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; color: rgba(200,190,230,0.6);">Follow-up questions</div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    st.markdown("<div style='height: clamp(3rem, 8vh, 6rem);'></div>", unsafe_allow_html=True)
 
 elif st.session_state.screen == "research":
     # ── Screen 2: Research Interface ──────────────────────────────────────────
