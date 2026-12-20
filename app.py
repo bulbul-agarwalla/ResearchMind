@@ -6,6 +6,7 @@ Streamlit Custom UI Version - Fixed Layout
 # ── ChromaDB Streamlit Cloud Fix ──
 import sys
 import os
+import html
 try:
     __import__('pysqlite3')
     sys.modules['sqlite3'] = sys.modules.pop('pysqlite3')
@@ -64,18 +65,21 @@ def _reset_session():
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Syne:wght@700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap');
 
     /* Hide all Streamlit defaults */
     #MainMenu, header, footer, .stDeployButton { display: none !important; }
-    .block-container { padding: 2rem !important; max-width: 1400px !important; }
+    .block-container { padding: 1.35rem clamp(1rem, 3.4vw, 3.25rem) 2rem !important; max-width: 1540px !important; }
     section[data-testid="stSidebar"] { display: none !important; }
 
     html, body, [data-testid="stAppViewContainer"], .stApp {
-        background-color: #020510 !important;
+        background-color: #080b14 !important;
         font-family: 'DM Sans', sans-serif;
-        color: rgba(228,224,245,0.9);
+        color: #e9eaf2;
     }
+    [data-testid="stAppViewContainer"] { background-image: radial-gradient(ellipse at 13% 0%, rgba(100,75,190,.13), transparent 34%), radial-gradient(ellipse at 92% 38%, rgba(49,83,143,.08), transparent 28%); }
+    [data-testid="stHeader"] { background: transparent !important; }
+    h1, h2, h3 { letter-spacing: -.025em; }
     
     /* Global scrollbar styling */
     ::-webkit-scrollbar { width: 6px; }
@@ -94,15 +98,17 @@ st.markdown(
 
     /* Chat Input Override */
     [data-testid="stChatInputContainer"] {
-        background: rgba(255,255,255,0.02) !important;
-        border: 1px solid rgba(255,255,255,0.08) !important;
-        border-radius: 16px !important;
-        padding: 0.5rem !important;
-        margin-bottom: 1rem !important;
+        background: #101522 !important;
+        border: 1px solid rgba(196,181,253,0.2) !important;
+        border-radius: 18px !important;
+        padding: 0.55rem !important;
+        margin: .7rem 0 1rem !important;
+        box-shadow: 0 18px 50px rgba(0,0,0,.18);
     }
     [data-testid="stChatInputContainer"] textarea {
-        color: #e4e0f5 !important;
+        color: #f2f1f7 !important;
         font-family: 'DM Sans', sans-serif !important;
+        font-size: .98rem !important;
     }
     
     /* Spinner override */
@@ -122,30 +128,37 @@ if st.session_state.screen == "landing":
         <style>
         .block-container { padding: 0 !important; max-width: 100% !important; }
         [data-testid="stAppViewContainer"] { overflow-x: hidden; }
-        .landing-shell { max-width: 1120px; margin: 0 auto; padding: 0 2rem; }
-        .landing-kicker { display:inline-flex; align-items:center; gap:10px; padding:8px 14px; border:1px solid rgba(196,181,253,.2); border-radius:999px; background:rgba(109,40,217,.1); color:#d8ccff; font-size:.78rem; letter-spacing:.12em; text-transform:uppercase; }
-        .landing-kicker:before { content:''; width:7px; height:7px; border-radius:50%; background:#a78bfa; box-shadow:0 0 14px #a78bfa; }
-        .landing-title { max-width:900px; margin:26px auto 18px; font-family:'Syne',sans-serif; font-size:clamp(3rem,8vw,6.3rem); font-weight:800; letter-spacing:-.065em; line-height:.98; background:linear-gradient(135deg,#fff 15%,#d8ccff 58%,#8da4ff); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-        .landing-copy { max-width:630px; margin:0 auto; color:rgba(218,216,235,.68); font-size:clamp(1rem,2vw,1.16rem); line-height:1.75; }
-        .landing-proof { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin:34px auto 0; }
-        .landing-proof span { border:1px solid rgba(255,255,255,.08); background:rgba(255,255,255,.035); color:rgba(224,220,241,.72); padding:9px 14px; border-radius:999px; font-size:.82rem; }
-        @media (max-width: 640px) { .landing-shell { padding:0 1.25rem; } .landing-title { letter-spacing:-.045em; } .landing-proof { gap:8px; } .landing-proof span { font-size:.75rem; padding:8px 11px; } }
+        .landing-shell { max-width: 1160px; margin: 0 auto; padding: 0 clamp(1.2rem, 4vw, 3rem); }
+        .landing-nav { display:flex; align-items:center; justify-content:space-between; color:#f1eff8; }
+        .landing-brand { display:flex; align-items:center; gap:11px; font:800 1.08rem 'Syne',sans-serif; letter-spacing:-.035em; }
+        .landing-brand-mark { display:grid; place-items:center; width:34px; height:34px; border:1px solid rgba(190,168,255,.35); border-radius:11px; color:#c7b3ff; background:linear-gradient(145deg,rgba(148,112,255,.22),rgba(70,87,158,.12)); }
+        .landing-nav-note { color:rgba(213,211,229,.48); font-size:.7rem; letter-spacing:.14em; text-transform:uppercase; }
+        .landing-hero { max-width:990px; margin:0 auto; position:relative; }
+        .landing-kicker { display:inline-flex; align-items:center; gap:10px; padding:8px 14px; border:1px solid rgba(196,181,253,.2); border-radius:999px; background:rgba(109,40,217,.1); color:#d8ccff; font-size:.73rem; font-weight:600; letter-spacing:.13em; text-transform:uppercase; }
+        .landing-kicker:before { content:''; width:7px; height:7px; border-radius:50%; background:#b9a0ff; box-shadow:0 0 14px #a78bfa; }
+        .landing-title { max-width:990px; margin:25px auto 20px; font-family:'Syne',sans-serif; font-size:clamp(3.25rem,8.3vw,6.7rem); font-weight:800; letter-spacing:-.075em; line-height:.94; background:linear-gradient(135deg,#fff 14%,#ded5ff 57%,#99afff); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        .landing-copy { max-width:670px; margin:0 auto; color:rgba(218,216,235,.68); font-size:clamp(1rem,2vw,1.13rem); line-height:1.8; }
+        .landing-proof { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; margin:30px auto 0; }
+        .landing-proof span { border:1px solid rgba(255,255,255,.085); background:rgba(255,255,255,.035); color:rgba(224,220,241,.76); padding:9px 14px; border-radius:999px; font-size:.8rem; }
+        .landing-proof i { color:#b9a0ff; font-style:normal; margin-right:7px; }
+        @media (max-width: 640px) { .landing-shell { padding:0 1.2rem; } .landing-nav-note { display:none; } .landing-title { letter-spacing:-.055em; font-size:clamp(3.2rem,14vw,5.1rem); } .landing-proof { gap:8px; } .landing-proof span { font-size:.73rem; padding:8px 11px; } }
         .bg-orbs {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: 
-                radial-gradient(circle at 20% 30%, rgba(109,40,217,0.2) 0%, transparent 40%),
-                radial-gradient(circle at 80% 70%, rgba(67,56,202,0.2) 0%, transparent 40%);
+            background:
+                radial-gradient(ellipse at 50% 38%, rgba(109,40,217,0.17) 0%, transparent 48%),
+                radial-gradient(ellipse at 86% 74%, rgba(67,91,170,0.12) 0%, transparent 40%);
             z-index: 0;
             animation: orbsFloat 10s infinite alternate;
         }
         .star-field {
             position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background-image: radial-gradient(rgba(255,255,255,0.1) 1px, transparent 1px);
-            background-size: 40px 40px;
+            background-image: radial-gradient(rgba(255,255,255,0.09) .7px, transparent .7px);
+            background-size: 34px 34px;
             z-index: 0;
-            opacity: 0.5;
+            opacity: 0.34;
+            mask-image: linear-gradient(to bottom, black, transparent 85%);
         }
         @keyframes orbsFloat {
             from { transform: translateY(0) scale(1); }
@@ -165,17 +178,17 @@ if st.session_state.screen == "landing":
         div[data-testid="stButton"] > button {
             background: linear-gradient(135deg, #6d28d9, #4338ca) !important;
             border: none !important;
-            border-radius: 100px !important;
-            box-shadow: 0 20px 60px rgba(109,40,217,0.4) !important;
+            border-radius: 14px !important;
+            box-shadow: 0 13px 36px rgba(94,65,190,0.28) !important;
             color: #ffffff !important;
             font-weight: 700 !important;
-            padding: 1.5rem !important;
-            font-size: 1.2rem !important;
+            padding: 1.12rem 1.35rem !important;
+            font-size: 1rem !important;
             width: 100%;
         }
         div[data-testid="stButton"] > button:hover {
             transform: translateY(-2px) !important;
-            box-shadow: 0 25px 70px rgba(109,40,217,0.6) !important;
+            box-shadow: 0 16px 42px rgba(109,82,200,0.4) !important;
         }
         </style>
 
@@ -185,22 +198,24 @@ if st.session_state.screen == "landing":
         unsafe_allow_html=True
     )
     
-    st.markdown("<div style='height: clamp(5rem, 14vh, 9rem);'></div>", unsafe_allow_html=True)
+    st.markdown("<div class='landing-shell' style='position:relative; z-index:1; padding-top:1.35rem;'><div class='landing-nav'><div class='landing-brand'><span class='landing-brand-mark'>⌘</span>ResearchMind</div><span class='landing-nav-note'>Evidence, in every direction</span></div></div><div style='height: clamp(4.5rem, 12vh, 8rem);'></div>", unsafe_allow_html=True)
     
     st.markdown(
         """
-        <div class="landing-shell" style="position:relative; z-index:1; text-align:center; animation:fadeUp .8s ease-out;">
+        <div class="landing-shell landing-hero" style="z-index:1; text-align:center; animation:fadeUp .8s ease-out;">
             <div class="landing-kicker">A clearer way to explore</div>
             <h1 class="landing-title">Good questions<br>deserve real research.</h1>
             <p class="landing-copy">Explore a topic from multiple angles. ResearchMind finds web sources, weighs their credibility, and brings the evidence together in one readable report.</p>
-            <div class="landing-proof"><span>↗ Live web research</span><span>◎ Credibility signals</span><span>✦ Cited synthesis</span><span>↻ Context-aware follow-ups</span></div>
+            <div class="landing-proof"><span><i>↗</i>Live web research</span><span><i>◎</i>Credibility signals</span><span><i>✦</i>Cited synthesis</span><span><i>↻</i>Context-aware follow-ups</span></div>
         </div>
         """,
         unsafe_allow_html=True
     )
     
+    st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
+
     # Render Streamlit Button safely in columns
-    _, col_btn, _ = st.columns([1, 1.5, 1])
+    _, col_btn, _ = st.columns([1, 1.35, 1])
     with col_btn:
         if st.button("Start Researching →", use_container_width=True):
             st.session_state.screen = "research"
@@ -214,75 +229,92 @@ elif st.session_state.screen == "research":
     st.markdown(
         """
         <style>
-        /* Top nav buttons styling */
-        .nav-btn div[data-testid="stButton"] > button {
-            background: rgba(255,255,255,0.05) !important;
-            border: 1px solid rgba(255,255,255,0.1) !important;
-            border-radius: 100px !important;
-            color: rgba(228,224,245,0.9) !important;
-            padding: 0.4rem 1rem !important;
-            font-size: 0.9rem !important;
-        }
-        .nav-btn div[data-testid="stButton"] > button:hover {
-            background: rgba(255,255,255,0.1) !important;
-        }
-        
-        /* Chip container CSS */
         div[data-testid="stHorizontalBlock"] [data-testid="stButton"] > button {
-            border-radius: 100px !important;
-            background: rgba(109,40,217,0.15) !important;
-            border: 1px solid rgba(139,92,246,0.25) !important;
-            color: #c4b5fd !important;
-            font-size: 13px !important;
+            border-radius: 12px !important;
+            background: rgba(255,255,255,.045) !important;
+            border: 1px solid rgba(255,255,255,.09) !important;
+            color: #dedbea !important;
+            font-size: .84rem !important;
+            font-weight: 600 !important;
+            min-height: 2.7rem !important;
+            transition: all .2s ease !important;
         }
         div[data-testid="stHorizontalBlock"] [data-testid="stButton"] > button:hover {
-            background: rgba(109,40,217,0.3) !important;
-            border-color: rgba(139,92,246,0.5) !important;
+            background: rgba(148,117,238,.12) !important;
+            border-color: rgba(177,151,255,.35) !important;
+            color: #fff !important;
+            transform: translateY(-1px);
         }
-        
-        /* New Question Banner */
-        .banner-btn div[data-testid="stButton"] > button {
-            background: transparent !important;
-            border: 1px solid rgba(139,92,246,0.3) !important;
-            border-radius: 12px !important;
-            color: #c4b5fd !important;
-            padding: 0.8rem 1rem !important;
-        }
-        .banner-btn div[data-testid="stButton"] > button:hover {
-            background: rgba(109,40,217,0.1) !important;
-            border-color: rgba(139,92,246,0.6) !important;
-        }
+        .nav-btn [data-testid="stButton"] > button { min-height:2.3rem !important; background:rgba(255,255,255,.035) !important; border-radius:999px !important; padding:.35rem 1rem !important; white-space:nowrap !important; }
+        .banner-btn [data-testid="stButton"] > button { width:auto !important; background:rgba(148,117,238,.1) !important; border:1px solid rgba(177,151,255,.26) !important; border-radius:12px !important; color:#e4d9ff !important; }
+        .research-brand { display:flex; align-items:center; gap:11px; color:#f1eff8; font-family:'Syne',sans-serif; font-weight:800; font-size:1.12rem; letter-spacing:-.035em; }
+        .research-brand-mark { display:grid; place-items:center; width:34px; height:34px; border:1px solid rgba(190,168,255,.34); border-radius:11px; color:#c9b7ff; background:linear-gradient(145deg,rgba(148,112,255,.2),rgba(70,87,158,.1)); }
+        .research-brand small { display:block; margin-top:2px; color:rgba(210,207,225,.46); font:500 .67rem 'DM Sans',sans-serif; letter-spacing:.08em; text-transform:uppercase; }
+        .workspace-rule { height:1px; border:0; margin:1rem 0 1.55rem; background:linear-gradient(90deg,rgba(193,175,255,.24),rgba(255,255,255,.055) 65%,transparent); }
+        .workspace-title { color:#f0eef6; font:700 clamp(1.55rem,2.6vw,2.1rem) 'Syne',sans-serif; letter-spacing:-.045em; margin:0 0 .35rem; }
+        .workspace-subtitle { color:rgba(214,211,228,.57); font-size:.9rem; line-height:1.65; margin:0 0 1.1rem; }
+        .report-kicker { color:#bca6ff; font-size:.68rem; font-weight:700; letter-spacing:.15em; text-transform:uppercase; }
+        .source-summary { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:0 0 1.1rem; }
+        .source-summary strong { color:#ece9f4; font:700 1rem 'Syne',sans-serif; }
+        .source-summary span { color:rgba(214,211,228,.43); font-size:.72rem; }
+        .source-panel { padding:1.15rem; border:1px solid rgba(255,255,255,.065); border-radius:19px; background:rgba(14,18,29,.66); }
+        .source-card { background:linear-gradient(145deg,rgba(22,27,42,.96),rgba(15,19,31,.96)); border:1px solid rgba(255,255,255,.075); border-radius:15px; padding:1rem; margin:0 0 .7rem; transition:transform .2s ease,border-color .2s ease,background .2s ease; }
+        .source-card:hover { transform:translateY(-2px); border-color:rgba(177,151,255,.25); background:#171c2c; }
+        .source-meta { display:flex; align-items:center; justify-content:space-between; gap:.6rem; margin-bottom:.55rem; }
+        .source-num { color:#a995e8; font-size:.64rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+        .source-score { color:#c8f0df; background:rgba(81,177,139,.09); border:1px solid rgba(112,210,168,.18); border-radius:999px; padding:3px 8px; font-size:.65rem; font-weight:700; white-space:nowrap; }
+        .source-title { color:#f0eef6; font-weight:600; font-size:.88rem; line-height:1.5; margin-bottom:.3rem; }
+        .source-url { color:rgba(187,178,214,.52); font-size:.69rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:.85rem; display:block; }
+        .score-label { display:flex; justify-content:space-between; align-items:center; color:rgba(213,211,228,.5); font-size:.68rem; margin-bottom:6px; }
+        .score-label b { color:#d9ceff; font-weight:600; }
+        .score-bar-bg { background:rgba(255,255,255,.07); height:4px; border-radius:8px; width:100%; overflow:hidden; }
+        .score-bar-fill { background:linear-gradient(90deg,#8a70da,#b8a1ff); height:100%; border-radius:8px; }
+        .empty-state { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; min-height:176px; padding:1.2rem; color:rgba(214,211,228,.5); font-size:.83rem; line-height:1.55; border:1px dashed rgba(255,255,255,.12); border-radius:15px; background:rgba(255,255,255,.018); }
+        .empty-state-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; margin-bottom:.8rem; color:#c3b1fa; background:rgba(148,117,238,.12); font-size:1rem; }
+        .msg-bubble { max-width:88%; padding:1.1rem 1.25rem; margin-bottom:1.1rem; line-height:1.72; font-size:.94rem; }
+        .msg-user { background:linear-gradient(135deg,rgba(111,83,187,.24),rgba(68,75,139,.19)); border:1px solid rgba(173,151,255,.2); border-radius:16px 16px 4px 16px; }
+        .msg-ai { background:linear-gradient(145deg,rgba(20,25,39,.96),rgba(15,19,30,.96)); border:1px solid rgba(255,255,255,.07); border-radius:4px 16px 16px 16px; display:flex; gap:13px; }
+        .ai-avatar { flex-shrink:0; width:31px; height:31px; border-radius:10px; background:linear-gradient(145deg,#8768d3,#4d5b9b); display:flex; align-items:center; justify-content:center; font-size:.9rem; }
+        .msg-bubble p:last-child { margin-bottom:0; }
+        .msg-bubble h1,.msg-bubble h2,.msg-bubble h3 { color:#f4f0fc; margin:0 0 .65rem; font-family:'Syne',sans-serif; }
+        .msg-bubble h2 { font-size:1.2rem; letter-spacing:-.025em; }
+        .msg-bubble h3 { font-size:1.02rem; }
+        .msg-bubble a { color:#c5afff; text-decoration-color:rgba(197,175,255,.35); text-underline-offset:3px; }
+        .msg-bubble ul,.msg-bubble ol { padding-left:1.25rem; margin-bottom:.9rem; }
+        .msg-bubble li { color:#d4d1df; margin:.4rem 0; }
+        .msg-bubble blockquote { border-left:2px solid #9a80e4; color:#c8c2d5; padding-left:.9rem; margin-left:0; }
+        @media (max-width: 800px) { .msg-bubble { max-width:100%; } .source-panel { margin-top:1rem; } }
         
         /* Chat Input Styling */
         div[data-testid="stChatInput"] {
             background: transparent !important;
         }
         div[data-testid="stChatInput"] > div {
-            background-color: rgba(10,10,25,0.5) !important;
-            border: 1px solid rgba(139,92,246,0.3) !important;
-            border-radius: 20px !important;
+            background-color: #101522 !important;
+            border: 1px solid rgba(196,181,253,.2) !important;
+            border-radius: 18px !important;
             transition: all 0.2s ease;
         }
         div[data-testid="stChatInput"] > div:focus-within {
-            border-color: rgba(139,92,246,0.8) !important;
-            box-shadow: 0 0 10px rgba(139,92,246,0.2) !important;
+            border-color: rgba(177,151,255,.52) !important;
+            box-shadow: 0 0 0 3px rgba(148,117,238,.09) !important;
         }
         div[data-testid="stChatInput"] div[data-baseweb="textarea"],
         div[data-testid="stChatInput"] div[data-baseweb="base-input"],
         div[data-testid="stChatInput"] textarea {
             background-color: transparent !important;
-            color: #f1f5f9 !important;
+            color: #f1eff8 !important;
         }
         div[data-testid="stChatInput"] textarea::placeholder {
-            color: rgba(196,181,253,0.5) !important;
+            color: rgba(196,181,253,.48) !important;
         }
         div[data-testid="stChatInput"] button {
-            color: #c4b5fd !important;
+            color: #d1c2ff !important;
             background-color: transparent !important;
         }
         div[data-testid="stChatInput"] button:hover {
             color: #ffffff !important;
-            background-color: rgba(109,40,217,0.5) !important;
+            background-color: rgba(148,117,238,.18) !important;
             border-radius: 50% !important;
         }
         </style>
@@ -291,10 +323,10 @@ elif st.session_state.screen == "research":
     )
     
     # ── Top Nav (using Streamlit columns cleanly) ──
-    col_logo, col_space, col_new, col_home = st.columns([4, 4, 1.2, 1.2])
+    col_logo, col_space, col_new, col_home = st.columns([3.6, 4.4, 1.2, 1.15])
     
     with col_logo:
-        st.markdown("<div style='font-family:Syne; font-weight:800; font-size:1.4rem; background:linear-gradient(135deg, #a5b4fc, #c4b5fd); -webkit-background-clip:text; -webkit-text-fill-color:transparent;'>⬡ ResearchMind</div>", unsafe_allow_html=True)
+        st.markdown("<div class='research-brand'><span class='research-brand-mark'>⌘</span><div>ResearchMind<small>Evidence, in every direction</small></div></div>", unsafe_allow_html=True)
     
     with col_new:
         st.markdown('<div class="nav-btn">', unsafe_allow_html=True)
@@ -314,7 +346,7 @@ elif st.session_state.screen == "research":
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown("<hr style='border-color: rgba(255,255,255,0.06); margin-top: 0.5rem; margin-bottom: 2rem;'>", unsafe_allow_html=True)
+    st.markdown("<div class='workspace-rule'></div>", unsafe_allow_html=True)
 
     # ── Main Layout ──
     col_chat, col_sources = st.columns([2, 1], gap="large")
@@ -395,11 +427,11 @@ elif st.session_state.screen == "research":
             unsafe_allow_html=True
         )
 
-        chat_container = st.container(height=650, border=False)
+        chat_container = st.container(height=690, border=False)
 
         with chat_container:
             if st.session_state.get("is_loading", False):
-                st.markdown("<div style='height: 10vh;'></div>", unsafe_allow_html=True)
+                st.markdown("<div style='height: 7vh;'></div>", unsafe_allow_html=True)
                 st.markdown(
                     """
                     <div class="robot-wrapper fade-breath">
@@ -429,7 +461,7 @@ elif st.session_state.screen == "research":
                 )
             elif not st.session_state.messages:
                 # ── Idle State ──
-                st.markdown("<div style='height: 10vh;'></div>", unsafe_allow_html=True)
+                st.markdown("<div style='height: 5vh;'></div>", unsafe_allow_html=True)
                 st.markdown(
                     """
                     <div class="robot-wrapper">
@@ -453,8 +485,9 @@ elif st.session_state.screen == "research":
                             </defs>
                         </svg>
                     </div>
-                    <h2 style="font-family:'Syne', sans-serif; font-weight:700; font-size:2rem; color:#e4e0f5; text-align:center; margin-bottom:0.5rem;">What shall we research today?</h2>
-                    <div style="color:rgba(200,190,230,0.5); text-align:center; margin-bottom:2rem;">Select a topic below or type your own question to begin.</div>
+                    <div class="report-kicker" style="text-align:center;">Your research desk</div>
+                    <h2 class="workspace-title" style="text-align:center; margin-top:.55rem;">What shall we research today?</h2>
+                    <div class="workspace-subtitle" style="text-align:center; margin:0 auto 1.6rem; max-width:470px;">Start with a question. We’ll follow the evidence, compare sources, and bring the findings together.</div>
                     """,
                     unsafe_allow_html=True
                 )
@@ -481,7 +514,7 @@ elif st.session_state.screen == "research":
                         st.markdown(
                             f"""
                             <div style="display:flex; justify-content:flex-end;">
-                                <div class="msg-bubble msg-user">{msg["content"]}</div>
+                                <div class="msg-bubble msg-user">{html.escape(msg["content"])}</div>
                             </div>
                             """,
                             unsafe_allow_html=True
@@ -551,104 +584,17 @@ elif st.session_state.screen == "research":
             st.rerun()
 
     with col_sources:
-        html_str = """<style>
-.sources-panel {
-    border-left: 1px solid rgba(255,255,255,0.05);
-    padding-left: 2rem;
-    height: 650px;
-    overflow-y: auto;
-    margin-top: 0;
-}
-.panel-header {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: rgba(200,190,230,0.5);
-    margin-bottom: 1.5rem;
-    font-weight: 700;
-}
-.empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 200px;
-    color: rgba(200,190,230,0.4);
-    font-size: 0.9rem;
-    text-align: center;
-    border: 1px dashed rgba(255,255,255,0.1);
-    border-radius: 12px;
-}
-.empty-state span {
-    font-size: 1.5rem;
-    margin-bottom: 0.5rem;
-}
-.source-card {
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.06);
-    border-radius: 10px;
-    padding: 1rem;
-    margin-bottom: 1rem;
-    transition: transform 0.2s ease, background 0.2s ease;
-}
-.source-card:hover {
-    transform: translateX(4px);
-    background: rgba(109,40,217,0.08);
-    border-color: rgba(139,92,246,0.3);
-}
-.source-num {
-    color: #8b5cf6;
-    font-size: 0.75rem;
-    font-weight: 700;
-    margin-bottom: 0.4rem;
-    display: block;
-}
-.source-title {
-    color: #f1f5f9;
-    font-weight: 500;
-    font-size: 0.95rem;
-    line-height: 1.4;
-    margin-bottom: 0.4rem;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-.source-url {
-    color: rgba(196,181,253,0.6);
-    font-size: 0.8rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-bottom: 0.8rem;
-    display: block;
-}
-.score-bar-bg {
-    background: rgba(255,255,255,0.05);
-    height: 3px;
-    border-radius: 2px;
-    width: 100%;
-    overflow: hidden;
-}
-.score-bar-fill {
-    background: linear-gradient(90deg, #6d28d9, #c4b5fd);
-    height: 100%;
-    border-radius: 2px;
-}
-</style>
-<div class="sources-panel">
-<div class="panel-header">SOURCES & REFERENCES</div>
-"""
+        html_str = '<div class="source-panel"><div class="source-summary"><strong>Sources</strong><span>Evidence behind this report</span></div>'
 
         if not st.session_state.sources:
             html_str += """<div class="empty-state">
-    <span>🔗</span>
-    Sources will appear here<br>as we research
+    <span class="empty-state-icon">↗</span>
+    Sources will appear here as your research takes shape.
 </div>"""
         else:
             for i, src in enumerate(st.session_state.sources):
-                title = src.get("title", "Untitled Source")
-                url = src.get("url", "#")
+                title = html.escape(str(src.get("title", "Untitled Source")))
+                url = html.escape(str(src.get("url", "#")), quote=True)
                 score = src.get("score", 50)
                 if isinstance(score, dict):
                     score = score.get("total", 50)
@@ -659,16 +605,14 @@ elif st.session_state.screen == "research":
                     score_pct = round(score_val * 100) if score_val <= 1.0 else round(score_val)
                 except:
                     score_pct = 50
+                score_pct = max(0, min(100, score_pct))
                     
-                html_str += f"""<a href="{url}" target="_blank" style="text-decoration:none;">
+                html_str += f"""<a href="{url}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">
 <div class="source-card">
-    <span class="source-num">SOURCE {i+1}</span>
+    <div class="source-meta"><span class="source-num">SOURCE {i+1}</span><span class="source-score">{score_pct}% score</span></div>
     <div class="source-title">{title}</div>
     <div class="source-url">{url}</div>
-    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#8b5cf6; margin-bottom:4px;">
-        <span>Credibility Score</span>
-        <span>{score_pct}%</span>
-    </div>
+    <div class="score-label"><span>Credibility</span><b>{score_pct} / 100</b></div>
     <div class="score-bar-bg">
         <div class="score-bar-fill" style="width: {score_pct}%;"></div>
     </div>
