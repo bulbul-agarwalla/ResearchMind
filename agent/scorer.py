@@ -1,9 +1,10 @@
 """
-Source Scorer — Evaluates and ranks search results based on
+Source Scorer — Deduplicates, evaluates, and ranks search results based on
 recency, relevance, and domain credibility.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime
+from typing import Optional
 from urllib.parse import urlparse
 
 
@@ -17,6 +18,8 @@ TIER_1_DOMAINS = {
     "scholar.google.com": 90,
     "pubmed.ncbi.nlm.nih.gov": 93,
     "nih.gov": 92,
+    "nejm.org": 95,
+    "thelancet.com": 94,
 }
 
 TIER_2_DOMAINS = {
@@ -49,177 +52,179 @@ TIER_3_DOMAINS = {
 }
 
 TIER_4_DOMAINS = {
-    "github.com": 70,
+    "github.com": 72,
     "stackoverflow.com": 68,
     "wikipedia.org": 72,
-    "huggingface.co": 75,
-    "openai.com": 80,
-    "anthropic.com": 80,
-    "google.ai": 80,
-    "deepmind.google": 82,
-    "microsoft.com": 75,
-    "aws.amazon.com": 73,
+    "huggingface.co": 76,
+    "openai.com": 82,
+    "anthropic.com": 82,
+    "deepmind.google": 84,
+    "ai.google": 82,
+    "microsoft.com": 76,
+    "aws.amazon.com": 75,
 }
 
-# Merge all tiers
-ALL_KNOWN_DOMAINS = {}
-ALL_KNOWN_DOMAINS.update(TIER_1_DOMAINS)
-ALL_KNOWN_DOMAINS.update(TIER_2_DOMAINS)
-ALL_KNOWN_DOMAINS.update(TIER_3_DOMAINS)
-ALL_KNOWN_DOMAINS.update(TIER_4_DOMAINS)
+ALL_KNOWN_DOMAINS = {
+    **TIER_1_DOMAINS,
+    **TIER_2_DOMAINS,
+    **TIER_3_DOMAINS,
+    **TIER_4_DOMAINS,
+}
+
+
+def extract_domain(url: str) -> str:
+    """Return a clean domain name (without www.) for display and scoring."""
+    try:
+        return urlparse(url).netloc.lower().replace("www.", "")
+    except Exception:
+        return ""
+
+
+def _normalize_url(url: str) -> str:
+    """Normalize a URL for deduplication across search angles."""
+    try:
+        parsed = urlparse(url.strip())
+        host = parsed.netloc.lower().replace("www.", "")
+        path = parsed.path.rstrip("/")
+        return f"{host}{path}"
+    except Exception:
+        return url.strip().lower()
 
 
 def _get_domain_score(url: str) -> int:
-    """Score a URL based on its domain credibility."""
-    try:
-        parsed = urlparse(url)
-        domain = parsed.netloc.lower().replace("www.", "")
-        
-        # Direct match
-        if domain in ALL_KNOWN_DOMAINS:
-            return ALL_KNOWN_DOMAINS[domain]
-        
-        # Check if it's a subdomain of a known domain
-        for known_domain, score in ALL_KNOWN_DOMAINS.items():
-            if domain.endswith("." + known_domain):
-                return max(score - 5, 40)
-        
-        # Check for .edu and .gov domains
-        if domain.endswith(".edu"):
-            return 85
-        if domain.endswith(".gov"):
-            return 88
-        if domain.endswith(".org"):
-            return 60
-        
-        # Unknown domain gets a baseline score
-        return 40
-    except Exception:
+    """Score a URL based on its domain credibility (0-100)."""
+    domain = extract_domain(url)
+    if not domain:
         return 35
+
+    if domain in ALL_KNOWN_DOMAINS:
+        return ALL_KNOWN_DOMAINS[domain]
+
+    for known_domain, score in ALL_KNOWN_DOMAINS.items():
+        if domain.endswith("." + known_domain):
+            return max(score - 5, 40)
+
+    if domain.endswith(".edu"):
+        return 85
+    if domain.endswith(".gov"):
+        return 88
+    if domain.endswith(".org"):
+        return 62
+
+    return 45
 
 
 def _get_recency_score(published_date: str) -> int:
-    """Score based on how recent the source is."""
+    """Score based on how recent the source is (0-100)."""
     if not published_date:
-        return 50  # Unknown date gets neutral score
-    
-    try:
-        # Try multiple date formats
-        date_formats = [
-            "%Y-%m-%dT%H:%M:%S",
-            "%Y-%m-%dT%H:%M:%SZ",
-            "%Y-%m-%dT%H:%M:%S.%f",
-            "%Y-%m-%dT%H:%M:%S.%fZ",
-            "%Y-%m-%d",
-            "%B %d, %Y",
-            "%b %d, %Y",
-            "%d %B %Y",
-            "%d %b %Y",
-        ]
-        
-        pub_date = None
-        for fmt in date_formats:
-            try:
-                pub_date = datetime.strptime(published_date.strip(), fmt)
-                break
-            except ValueError:
-                continue
-        
-        if pub_date is None:
-            return 50
-        
-        now = datetime.now()
-        days_old = (now - pub_date).days
-        
-        if days_old < 0:
-            days_old = 0
-        
-        if days_old <= 7:
-            return 100
-        elif days_old <= 30:
-            return 90
-        elif days_old <= 90:
-            return 80
-        elif days_old <= 180:
-            return 70
-        elif days_old <= 365:
-            return 60
-        elif days_old <= 730:
-            return 45
-        else:
-            return 30
-            
-    except Exception:
         return 50
 
+    date_formats = [
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%Y-%m-%dT%H:%M:%S.%f",
+        "%Y-%m-%dT%H:%M:%S.%fZ",
+        "%Y-%m-%d",
+        "%B %d, %Y",
+        "%b %d, %Y",
+        "%d %B %Y",
+        "%d %b %Y",
+    ]
 
-def _get_relevance_score(tavily_score: float) -> int:
-    """Convert Tavily's relevance score (0-1) to 0-100 scale."""
+    pub_date = None
+    cleaned = published_date.strip()
+    for fmt in date_formats:
+        try:
+            pub_date = datetime.strptime(cleaned, fmt)
+            break
+        except ValueError:
+            continue
+
+    if pub_date is None:
+        return 50
+
+    days_old = max(0, (datetime.now() - pub_date).days)
+    if days_old <= 7:
+        return 100
+    if days_old <= 30:
+        return 90
+    if days_old <= 90:
+        return 80
+    if days_old <= 180:
+        return 70
+    if days_old <= 365:
+        return 60
+    if days_old <= 730:
+        return 45
+    return 30
+
+
+def _get_relevance_score(tavily_score: Optional[float]) -> int:
+    """Convert Tavily's relevance score (0-1) to a 0-100 integer."""
     if tavily_score is None:
         return 50
-    
     try:
         score = float(tavily_score)
-        # Tavily scores are typically 0-1
         if 0 <= score <= 1:
-            return int(score * 100)
-        elif 0 <= score <= 100:
-            return int(score)
-        else:
-            return 50
+            return int(round(score * 100))
+        if 0 <= score <= 100:
+            return int(round(score))
+        return 50
     except (ValueError, TypeError):
         return 50
 
 
-def score_sources(sources: list[dict], weights: dict = None) -> list[dict]:
+def score_sources(
+    sources: list[dict],
+    weights: Optional[dict] = None,
+    top_k: int = 5,
+    min_threshold: float = 40.0,
+) -> list[dict]:
     """
-    Score and rank search result sources.
-    
-    Args:
-        sources: List of source dicts from Tavily search results.
-                 Each should have: title, url, content, published_date, score
-        weights: Optional custom weights for scoring dimensions.
-                 Defaults to: recency=0.25, relevance=0.40, domain=0.35
-    
+    Deduplicate, score, and rank search result sources.
+
     Returns:
-        Top 5 sources sorted by credibility score, filtered to score >= 40.
-        Each source dict gets additional fields:
-        - recency_score, relevance_score, domain_score, credibility_score
+        Top-k unique sources sorted by credibility_score descending.
     """
     if weights is None:
-        weights = {
-            "recency": 0.25,
-            "relevance": 0.40,
-            "domain": 0.35
-        }
-    
-    scored = []
-    
+        weights = {"recency": 0.25, "relevance": 0.40, "domain": 0.35}
+
+    # Deduplicate by normalized URL, keeping the highest raw relevance score
+    deduped: dict[str, dict] = {}
     for source in sources:
+        url = source.get("url", "")
+        norm = _normalize_url(url) if url else source.get("title", "")
+        existing = deduped.get(norm)
+        if existing is None or _get_relevance_score(source.get("score")) > _get_relevance_score(
+            existing.get("score")
+        ):
+            deduped[norm] = source
+
+    scored = []
+    for source in deduped.values():
         recency = _get_recency_score(source.get("published_date", ""))
         relevance = _get_relevance_score(source.get("score"))
         domain = _get_domain_score(source.get("url", ""))
-        
+
         credibility = (
-            weights["recency"] * recency +
-            weights["relevance"] * relevance +
-            weights["domain"] * domain
+            weights["recency"] * recency
+            + weights["relevance"] * relevance
+            + weights["domain"] * domain
         )
-        
-        scored_source = {
+
+        scored.append({
             **source,
+            "domain": extract_domain(source.get("url", "")),
             "recency_score": recency,
             "relevance_score": relevance,
             "domain_score": domain,
-            "credibility_score": round(credibility, 1)
-        }
-        scored.append(scored_source)
-    
-    # Filter below threshold 40
-    filtered = [s for s in scored if s["credibility_score"] >= 40]
-    
-    # Sort by credibility descending
+            "credibility_score": round(credibility, 1),
+        })
+
+    filtered = [s for s in scored if s["credibility_score"] >= min_threshold]
+    if not filtered and scored:
+        # Fallback to best available if all fell slightly below threshold
+        filtered = scored
+
     filtered.sort(key=lambda x: x["credibility_score"], reverse=True)
-    
-    # Return top 5
-    return filtered[:5]
+    return filtered[:top_k]

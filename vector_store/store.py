@@ -1,46 +1,69 @@
 """
-VectorStore — Per-session ChromaDB vector store with semantic search,
-reset, and stats capabilities.
+VectorStore — Per-session ChromaDB vector store with lazy initialization,
+semantic search, reset, and stats capabilities.
+
+Uses ChromaDB's lightweight ONNX DefaultEmbeddingFunction (all-MiniLM-L6-v2)
+instead of PyTorch/sentence-transformers, keeping Docker images small and
+cold starts fast on Render, Railway, Fly.io, and Streamlit Cloud.
 """
 
-import chromadb
-from sentence_transformers import SentenceTransformer
 from uuid import uuid4
-from dotenv import load_dotenv
+from weakref import finalize
+import chromadb
+from chromadb.utils import embedding_functions
 
-load_dotenv()
+_chroma_client = None
+_embedding_fn = None
 
-_embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
-_chroma_client = chromadb.Client()
+
+def _get_client():
+    global _chroma_client
+    if _chroma_client is None:
+        _chroma_client = chromadb.EphemeralClient()
+    return _chroma_client
+
+
+def _get_embedding_fn():
+    global _embedding_fn
+    if _embedding_fn is None:
+        _embedding_fn = embedding_functions.DefaultEmbeddingFunction()
+    return _embedding_fn
+
+
+def _drop_collection(client, name):
+    try:
+        client.delete_collection(name=name)
+    except Exception:
+        pass  # Already gone, or Chroma has shut down.
 
 
 class VectorStore:
     """
     Per-session ChromaDB collection for embedding and retrieving source chunks.
-    Each instance gets its own unique collection name.
+    Each instance gets its own unique collection name to prevent cross-user leakage.
     """
 
-    def __init__(self, session_id: str = None):
-        if session_id:
-            self.collection_name = f"session_{session_id[:8]}"
-        else:
-            self.collection_name = f"session_{uuid4().hex[:8]}"
+    def __init__(self, session_id: str | None = None):
+        prefix = session_id or uuid4().hex
+        self.collection_name = f"session_{prefix}"
         self._collection = None
+        self._cleanup = None
         self._doc_count = 0
-        self._ensure_collection()
 
     def _ensure_collection(self):
-        """Get or create the session collection."""
-        self._collection = _chroma_client.get_or_create_collection(
-            name=self.collection_name
-        )
+        """Lazily get or create the session collection."""
+        if self._collection is None:
+            client = _get_client()
+            self._collection = client.get_or_create_collection(
+                name=self.collection_name,
+                embedding_function=_get_embedding_fn(),
+            )
+            self._cleanup = finalize(self, _drop_collection, client, self.collection_name)
+        return self._collection
 
     def embed_sources(self, sources: list[dict]) -> int:
         """
-        Embed and store a list of source dicts.
-
-        Args:
-            sources: List of source dicts with title, url, content fields.
+        Chunk, embed, and store a list of source dicts.
 
         Returns:
             Number of chunks stored.
@@ -48,20 +71,22 @@ class VectorStore:
         if not sources:
             return 0
 
+        collection = self._ensure_collection()
         texts, ids, metadatas = [], [], []
 
         for i, source in enumerate(sources):
-            content = source.get("content", "").strip()
+            content = (source.get("content", "") or "").strip()
             if not content:
                 continue
 
-            # Split into ~500-char chunks
-            chunks = _split_into_chunks(content, chunk_size=500, overlap=50)
+            size = 900 if source.get("page") else 500
+            chunks = _split_into_chunks(content, chunk_size=size, overlap=size // 10)
             for j, chunk in enumerate(chunks):
-                chunk_id = f"{self.collection_name}_{i}_{j}"
+                chunk_id = f"{self.collection_name}_{self._doc_count + len(texts)}_{i}_{j}"
                 texts.append(chunk)
                 ids.append(chunk_id)
                 metadatas.append({
+                    "page": source.get("page", 0),
                     "source": source.get("url", ""),
                     "title": source.get("title", "Untitled"),
                     "credibility_score": str(source.get("credibility_score", 0)),
@@ -70,72 +95,63 @@ class VectorStore:
         if not texts:
             return 0
 
-        embeddings = _embedding_model.encode(texts).tolist()
-
-        self._collection.add(
+        collection.add(
             documents=texts,
-            embeddings=embeddings,
             ids=ids,
-            metadatas=metadatas
+            metadatas=metadatas,
         )
 
         self._doc_count += len(texts)
         return len(texts)
 
-    def semantic_search(self, query: str, k: int = 3) -> list[dict]:
+    def semantic_search(self, query: str, k: int = 5) -> list[dict]:
         """
         Retrieve k most semantically relevant chunks for a query.
-
-        Args:
-            query: The search query string
-            k: Number of results to return
-
-        Returns:
-            List of dicts with text, source, title, credibility_score
         """
         try:
-            count = self._collection.count()
+            collection = self._ensure_collection()
+            count = collection.count()
             if count == 0:
                 return []
 
             k = min(k, count)
-            query_embedding = _embedding_model.encode([query]).tolist()
-
-            results = self._collection.query(
-                query_embeddings=query_embedding,
-                n_results=k
+            results = collection.query(
+                query_texts=[query],
+                n_results=k,
             )
 
             chunks = []
-            for i in range(len(results["documents"][0])):
-                meta = results["metadatas"][0][i]
+            docs = results.get("documents", [[]])[0]
+            metas = results.get("metadatas", [[]])[0]
+            for doc, meta in zip(docs, metas):
                 chunks.append({
-                    "text": results["documents"][0][i],
+                    "text": doc,
+                    "page": meta.get("page", 0),
                     "source": meta.get("source", ""),
                     "title": meta.get("title", ""),
                     "credibility_score": float(meta.get("credibility_score", 0)),
                 })
             return chunks
 
-        except Exception as e:
-            print(f"[VectorStore] semantic_search error: {e}")
+        except Exception as exc:
+            print(f"[VectorStore] semantic_search error: {exc}")
             return []
 
     def reset(self) -> None:
-        """Delete the current collection and create a fresh one."""
-        try:
-            _chroma_client.delete_collection(name=self.collection_name)
-        except Exception:
-            pass
+        """Delete the current collection and reset state."""
+        if self._cleanup:
+            self._cleanup()
+            self._cleanup = None
         self._doc_count = 0
-        self._collection = _chroma_client.get_or_create_collection(
-            name=self.collection_name
-        )
+        self._collection = None
 
     def get_stats(self) -> dict:
         """Return stats about the current collection."""
         try:
-            count = self._collection.count()
+            if self._collection is None:
+                count = 0
+            else:
+                count = self._collection.count()
         except Exception:
             count = 0
         return {
@@ -145,13 +161,14 @@ class VectorStore:
 
 
 def _split_into_chunks(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
-    """Simple character-based chunker with overlap."""
+    """Character-based chunker with overlap."""
     chunks = []
     start = 0
+    step = max(1, chunk_size - overlap)
     while start < len(text):
         end = min(start + chunk_size, len(text))
         chunks.append(text[start:end])
-        start += chunk_size - overlap
-        if start >= len(text):
+        if end == len(text):
             break
+        start += step
     return chunks

@@ -171,37 +171,22 @@ def generate_pdf(response_dict: dict) -> bytes:
         _section_header(pdf, "Knowledge Gaps")
         _body_text(pdf, gaps)
 
+    # ── Follow-up / Fallback Full Report Body ─────────────────────────────
+    if not any([exec_summary, key_findings, deep_analysis]):
+        raw_report = response_dict.get("report", "")
+        if raw_report:
+            _section_header(pdf, "Research Answer" if is_followup else "Report")
+            _body_text(pdf, raw_report)
+
     # ── Source Table ──────────────────────────────────────────────────────
     if sources:
-        _section_header(pdf, "Sources & Credibility Scores")
-
-        # Table header
-        pdf.set_fill_color(40, 40, 80)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Helvetica", "B", 9)
-        col_widths = [70, 80, 20]
-        pdf.cell(col_widths[0], 8, "Title", border=1, fill=True)
-        pdf.cell(col_widths[1], 8, "URL", border=1, fill=True)
-        pdf.cell(col_widths[2], 8, "Score", border=1, fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-        # Table rows
-        pdf.set_font("Helvetica", "", 8)
-        for i, source in enumerate(sources):
-            fill = i % 2 == 0
-            pdf.set_fill_color(245, 245, 255) if fill else pdf.set_fill_color(255, 255, 255)
-            pdf.set_text_color(30, 30, 60)
-
-            title = source.get("title", "Untitled")[:45]
-            url = source.get("url", "")[:55]
-            score = str(round(source.get("credibility_score", 0), 1))
-
-            safe_title = title.encode("latin-1", errors="replace").decode("latin-1")
-            safe_url = url.encode("latin-1", errors="replace").decode("latin-1")
-
-            pdf.cell(col_widths[0], 7, safe_title, border=1, fill=fill)
-            pdf.cell(col_widths[1], 7, safe_url, border=1, fill=fill)
-            pdf.cell(col_widths[2], 7, score, border=1, fill=fill, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-
-        pdf.ln(4)
+        _section_header(pdf, "Sources and passages")
+        for i, source in enumerate(sources, 1):
+            label = f"[S{i}] {source['title']}"
+            if source.get("credibility_score") is not None:
+                label += f" | Score {source['credibility_score']}/100"
+            if source.get("citations") is not None:
+                label += f" | {source['citations']} citations"
+            _body_text(pdf, label + "\n" + (source.get("url") or ""))
 
     return bytes(pdf.output())

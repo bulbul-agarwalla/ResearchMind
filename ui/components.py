@@ -1,216 +1,169 @@
-"""
-Upgraded ui/components.py — New visual components for the agentic chat UI.
-Keeps a clean namespace so existing imports remain compatible.
-"""
+"""Visual components for ResearchMind's start screen and evidence reader."""
+
+from base64 import b64encode
+import html
+from pathlib import Path
 
 import streamlit as st
 
+from agent.evidence import safe_url
 
-# ── Thinking Steps ───────────────────────────────────────────────────────────
+HERE = Path(__file__).parent
 
-def render_thinking_steps(sub_questions: list[str]):
+_MARK = (
     """
-    Show animated agent thinking steps while research runs.
-    Displays each sub-question being researched in a styled expander.
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 42 42" width="40" height="40" fill="none">
+  <defs>
+    <linearGradient id="iridescent" x1="0" y1="0" x2="100%" y2="100%">
+      <stop stop-color="#77dfef"/><stop offset=".5" stop-color="#aea6ff"/><stop offset="1" stop-color="#efb8ff"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#iridescent)" stroke-width="1.9">
+"""
+    + "".join(
+        f'<ellipse cx="21" cy="21" rx="18" ry="8.8" transform="rotate({angle} 21 21)"/>'
+        for angle in (0, 36, 72, 108, 144)
+    )
+    + """
+  </g><circle cx="21" cy="21" r="3.2" fill="#efe9ff"/>
+</svg>
+"""
+)
+BRAND = (
+    '<div class="brand"><img width="40" height="40" alt="" src="data:image/svg+xml;base64,'
+    + b64encode(_MARK.encode()).decode()
+    + '">ResearchMind</div>'
+)
 
-    Args:
-        sub_questions: List of 3 sub-question strings
-    """
-    with st.expander("🧠 Agent Thinking Process", expanded=True):
-        st.markdown(
-            """
-            <style>
-            .think-step {
-                background: rgba(100, 100, 255, 0.08);
-                border-left: 3px solid #7c7cff;
-                padding: 0.5rem 1rem;
-                border-radius: 6px;
-                margin: 0.4rem 0;
-                color: #d0d0ff;
-                font-size: 0.92rem;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
+_orbit = st.components.v2.component(
+    "researchmind_orbit",
+    html="""
+        <style>
+        canvas {display:block;width:100%;height:clamp(210px,31vh,342px);
+          mask-image:linear-gradient(transparent,#000 10%,#000 91%,transparent)}
+        @media(max-width:620px){canvas{height:clamp(156px,23vh,216px)}}
+        </style>
+        <canvas aria-hidden="true"></canvas>
+    """,
+    js=(HERE / "orbit.js").read_text(),
+)
+
+
+def hero():
+    with st.container(key="vista"):
+        _orbit(key="orb")
+    st.html(
+        """
+        <div class="hero-copy">
+            <h1>What shall we <em>explore?</em></h1>
+            <p>Search the web, discover papers or ask questions about your own PDF.</p>
+        </div>"""
+    )
+
+
+SUGGESTIONS = {
+    "Web": [
+        ("orbit", "What happens beyond a black hole’s horizon?"),
+        ("psychology", "How does the brain turn experiences into memories?"),
+        ("eco", "How can cities stay cool without air conditioning?"),
+        ("rocket_launch", "How could we build a base on the Moon?"),
+        ("graphic_eq", "Why does music bring back memories?"),
+        ("waves", "How do whales communicate across oceans?"),
+        ("bolt", "Could sand batteries store solar energy?"),
+        ("auto_awesome", "How do AI models learn to reason?"),
+        ("forest", "How do trees share nutrients underground?"),
+    ],
+    "Papers": [
+        ("solar_power", "Solar panel efficiency"),
+        ("neurology", "Sleep and memory consolidation"),
+        ("eco", "Climate impacts on coral reefs"),
+        ("hearing", "Automatic speech recognition"),
+        ("psychology", "Attention in language models"),
+        ("battery_charging_full", "Lithium ion battery recycling"),
+    ],
+    "My PDF": [
+        ("menu_book", "Explain the main idea in plain language."),
+        ("biotech", "Walk me through the methods."),
+        ("troubleshoot", "What are the study’s limitations?"),
+        ("lightbulb", "Summarize the key findings."),
+        ("query_stats", "How did the authors evaluate the results?"),
+        ("help_outline", "What questions remain unanswered?"),
+    ],
+}
+
+
+def suggestions():
+    state = st.session_state
+    items = SUGGESTIONS[state.mode]
+    with st.container(key="suggestions", gap="small"):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.html('<div class="eyebrow">Try a question</div>')
+            if st.button("Shuffle", type="tertiary", icon=":material/shuffle:"):
+                state.suggestion_offset += 3
+        with st.container(key="ideas"):
+            cols = st.columns(3, gap="small")
+            for i, col in enumerate(cols):
+                icon, question = items[(state.suggestion_offset + i) % len(items)]
+                if col.button(
+                    question,
+                    icon=f":material/{icon}:",
+                    key=f"idea_{i}",
+                    disabled=state.mode == "My PDF" and not state.paper,
+                    width="stretch",
+                ):
+                    state.prompt_trigger = question
+                    st.rerun()
+
+
+def render_sources_panel(sources: list[dict], checks: dict | None = None) -> None:
+    """Render the right-hand Sources & Credibility Inspector panel."""
+    parts = [
+        '<div class="sources-panel">',
+        '<div class="panel-header">Sources &amp; evidence</div>',
+    ]
+
+    if not sources:
+        parts.append(
+            '<div class="empty-state">'
+            "Source passages will appear here after your first answer."
+            "</div>"
         )
-        st.markdown("**Breaking your query into research angles...**")
-        for i, sq in enumerate(sub_questions, 1):
-            st.markdown(
-                f"<div class='think-step'>🔍 <b>Angle {i}:</b> {sq}</div>",
-                unsafe_allow_html=True,
+    else:
+        cited = (checks or {}).get("cited", [])
+        parts.append(
+            f'<p class="angle-item">{len(cited)} of {len(sources)} sources cited. '
+            "Open a passage to check the claim.</p>"
+        )
+        for i, src in enumerate(sources, 1):
+            title = html.escape(src["title"])
+            url = src.get("url", "")
+            if safe_url(url):
+                title = f'<a href="{html.escape(url)}" target="_blank" rel="noopener noreferrer" style="color:inherit">{title} ↗</a>'
+            angle = html.escape(src.get("angle") or "Evidence")
+            score = src.get("credibility_score")
+            factors = []
+            if score is not None:
+                factors.append(f"Score {score}/100")
+                for name in ("domain", "recency", "relevance"):
+                    if src.get(name + "_score") is not None:
+                        factors.append(f"{name.title()} {src[name + '_score']}")
+            if "citations" in src:
+                factors.append(f"{src['citations']:,} citations")
+            chips = "".join(f'<span class="factor-chip">{html.escape(item)}</span>' for item in factors)
+            info = " · ".join(
+                str(src[k]) for k in ("authors", "venue", "published_date", "domain") if src.get(k)
+            )
+            badge = '<span class="source-num" style="color:#6ee7b7">Cited</span>' if i in cited else ""
+            parts.append(
+                '<div class="source-card">'
+                f'<div class="source-top"><span class="source-num">[S{i}] · {angle}</span>{badge}</div>'
+                f'<div class="source-title">{title}</div>'
+                f'<div class="source-domain">{html.escape(info)}</div>'
+                f'<div class="factor-row">{chips}</div>'
+                '<details class="angle-item" style="overflow-wrap:anywhere">'
+                '<summary style="cursor:pointer;color:#c4b5fd">Read passage</summary>'
+                f'{html.escape(src.get("content", ""))}</details></div>'
             )
 
-
-# ── Source Card ───────────────────────────────────────────────────────────────
-
-def render_source_card(source: dict):
-    """
-    Render a single source as a styled card with credibility badge.
-
-    Args:
-        source: Dict with title, url, credibility_score,
-                recency_score, relevance_score, domain_score, content
-    """
-    score = source.get("credibility_score", 0)
-    title = source.get("title", "Untitled")
-    url = source.get("url", "#")
-    recency = source.get("recency_score", 0)
-    relevance = source.get("relevance_score", 0)
-    domain = source.get("domain_score", 0)
-    preview = source.get("content", "")[:180] + "..." if source.get("content") else ""
-
-    # Color badge based on score
-    if score >= 70:
-        badge_color = "#22c55e"   # green
-        badge_label = "High"
-    elif score >= 40:
-        badge_color = "#f59e0b"   # yellow
-        badge_label = "Medium"
-    else:
-        badge_color = "#ef4444"   # red
-        badge_label = "Low"
-
-    st.markdown(
-        f"""
-        <div style="
-            background: rgba(15, 15, 40, 0.85);
-            border: 1px solid rgba(255,255,255,0.1);
-            border-radius: 12px;
-            padding: 1rem 1.2rem;
-            margin-bottom: 0.8rem;
-        ">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-                <a href="{url}" target="_blank" style="
-                    color:#a5b4fc; font-weight:600; font-size:0.95rem;
-                    text-decoration:none; flex:1; margin-right:0.5rem;
-                ">🔗 {title}</a>
-                <span style="
-                    background:{badge_color}22; color:{badge_color};
-                    border:1px solid {badge_color}55;
-                    border-radius:20px; padding:2px 10px;
-                    font-size:0.78rem; font-weight:700; white-space:nowrap;
-                ">{badge_label} · {score:.0f}</span>
-            </div>
-            <div style="
-                display:flex; gap:1rem; margin:0.5rem 0;
-                font-size:0.78rem; color:#888;
-            ">
-                <span>📅 Recency: <b style="color:#c4b5fd">{recency}</b></span>
-                <span>🎯 Relevance: <b style="color:#c4b5fd">{relevance}</b></span>
-                <span>🌐 Domain: <b style="color:#c4b5fd">{domain}</b></span>
-            </div>
-            <p style="color:#aaa; font-size:0.82rem; margin:0; line-height:1.5;">
-                {preview}
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-# ── Report Renderer ───────────────────────────────────────────────────────────
-
-def render_report(report_dict: dict):
-    """
-    Render the full structured markdown report with styled section headers.
-
-    Args:
-        report_dict: Dict with at minimum a 'report' key (markdown string)
-    """
-    report_md = report_dict.get("report", "")
-    is_followup = report_dict.get("is_followup", False)
-
-    tag = "💬 Follow-up Answer" if is_followup else "📋 Research Report"
-
-    st.markdown(
-        f"""
-        <div style="
-            background: rgba(10, 10, 30, 0.75);
-            border: 1px solid rgba(130, 120, 255, 0.25);
-            border-radius: 16px;
-            padding: 1.8rem 2rem;
-            margin-top: 1rem;
-        ">
-            <div style="
-                color:#a5b4fc; font-size:0.82rem;
-                font-weight:600; letter-spacing:0.08em;
-                text-transform:uppercase; margin-bottom:1rem;
-            ">{tag}</div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        """
-        <style>
-        .report-body h2 {
-            color: #c4b5fd !important;
-            border-bottom: 1px solid rgba(196,181,253,0.2);
-            padding-bottom: 0.3rem;
-            margin-top: 1.4rem;
-            font-size: 1.1rem;
-        }
-        .report-body ul { padding-left: 1.5rem; }
-        .report-body li { margin-bottom: 0.4rem; line-height: 1.6; color: #ddd; }
-        .report-body p { color: #d1d5db; line-height: 1.7; }
-        .report-body a { color: #a5b4fc; }
-        </style>
-        <div class="report-body">
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(report_md)
-    st.markdown("</div></div>", unsafe_allow_html=True)
-
-
-# ── Session Stats ─────────────────────────────────────────────────────────────
-
-def render_session_stats(stats_dict: dict):
-    """
-    Render compact session statistics in the sidebar.
-
-    Args:
-        stats_dict: Dict with:
-            queries_made (int), sources_searched (int),
-            last_query_sec (float), embedded_chunks (int)
-    """
-    queries = stats_dict.get("queries_made", 0)
-    sources = stats_dict.get("sources_searched", 0)
-    elapsed = stats_dict.get("last_query_sec", 0)
-    chunks = stats_dict.get("embedded_chunks", 0)
-
-    st.markdown(
-        f"""
-        <div style="
-            background: rgba(255,255,255,0.04);
-            border: 1px solid rgba(255,255,255,0.08);
-            border-radius: 10px;
-            padding: 0.8rem 1rem;
-            margin: 0.5rem 0;
-        ">
-            <div style="font-size:0.75rem; color:#888; font-weight:600;
-                        letter-spacing:0.06em; text-transform:uppercase;
-                        margin-bottom:0.5rem;">Session Stats</div>
-            <table style="width:100%; font-size:0.82rem; color:#ccc;">
-                <tr>
-                    <td>🔎 Queries</td>
-                    <td style="text-align:right; color:#a5b4fc; font-weight:700">{queries}</td>
-                </tr>
-                <tr>
-                    <td>📄 Sources found</td>
-                    <td style="text-align:right; color:#a5b4fc; font-weight:700">{sources}</td>
-                </tr>
-                <tr>
-                    <td>🧩 Chunks embedded</td>
-                    <td style="text-align:right; color:#a5b4fc; font-weight:700">{chunks}</td>
-                </tr>
-                <tr>
-                    <td>⏱ Last query</td>
-                    <td style="text-align:right; color:#a5b4fc; font-weight:700">{elapsed}s</td>
-                </tr>
-            </table>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)

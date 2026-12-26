@@ -10,3 +10,5 @@ data/
 .env.*
 *.log
 .DS_Store
+.streamlit/secrets.toml
+.pytest_cache/

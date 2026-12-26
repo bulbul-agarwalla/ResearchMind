@@ -1,21 +1,20 @@
 """
 ResearchAgent (brain.py) — Main orchestrator that classifies queries,
-runs multi-angle research or follow-up answers, and coordinates all modules.
+runs multi-angle research or RAG follow-up answers, and emits live pipeline events.
 """
 
 import time
-from langchain_groq import ChatGroq
-from dotenv import load_dotenv
+from typing import Callable, Optional
 
 from agent.decomposer import decompose_query
+from agent.llm import MissingAPIKeyError, invoke_groq
 from agent.scorer import score_sources
-from agent.synthesizer import synthesize_report, synthesize_followup
+from agent.synthesizer import synthesize
+from agent.evidence import safe_url
+from utils.papers import find_papers, select_passages
+from memory.chat_memory import ResearchMemory
 from utils.search import multi_search
 from vector_store.store import VectorStore
-from memory.chat_memory import ResearchMemory
-
-load_dotenv()
-
 
 CLASSIFY_PROMPT = """You are a query classifier. Given a user message and their conversation history, decide if this is:
 - "new_research": A brand-new research topic requiring web search
@@ -33,210 +32,221 @@ Conversation history summary:
 Current message:
 {message}"""
 
+DEPTH_CONFIG = {
+    "quick": {"max_per_angle": 2, "top_k": 4},
+    "standard": {"max_per_angle": 4, "top_k": 5},
+    "deep": {"max_per_angle": 6, "top_k": 8},
+}
+
 
 class ResearchAgent:
     """
     Main orchestrator for ResearchMind.
-    Handles query classification, multi-angle research, follow-up answering.
+    Handles query classification, parallel multi-angle research, and RAG follow-up answering.
     """
 
-    def __init__(self):
-        pass
-
-    def _classify(self, query: str, memory: ResearchMemory) -> str:
-        """
-        Classify the query as 'new_research' or 'followup'.
-        Falls back to 'new_research' on any error.
-        """
+    def _classify(
+        self,
+        query: str,
+        memory: ResearchMemory,
+        groq_api_key: Optional[str] = None,
+    ) -> str:
+        """Classify query as 'new_research' or 'followup'."""
         if not memory.has_research():
             return "new_research"
 
         history_summary = memory.get_research_context()
-
-        models_to_try = [
-            "openai/gpt-oss-120b",
-            "openai/gpt-oss-20b"
-        ]
-        
-        response = None
-        last_e = None
-
         try:
-            for model_name in models_to_try:
-                try:
-                    llm = ChatGroq(
-                        model=model_name,
-                        temperature=0.1,
-                        max_tokens=1024
-                    )
-                    response = llm.invoke([
-                        {
-                            "role": "user",
-                            "content": CLASSIFY_PROMPT.format(
-                                history_summary=history_summary,
-                                message=query
-                            )
-                        }
-                    ])
-                    break
-                except Exception as e:
-                    last_e = e
-                    continue
-            
-            if response is None:
-                raise last_e
-            classification = response.content.strip().lower()
-            if "followup" in classification:
+            raw, _ = invoke_groq(
+                messages=[
+                    {
+                        "role": "user",
+                        "content": CLASSIFY_PROMPT.format(
+                            history_summary=history_summary,
+                            message=query,
+                        ),
+                    }
+                ],
+                temperature=0.1,
+                max_tokens=32,
+                api_key=groq_api_key,
+            )
+            if "followup" in raw.lower():
                 return "followup"
             return "new_research"
-        except Exception as e:
-            if "413" in str(e) or "rate_limit" in str(e) or "too large" in str(e).lower():
-                return "The research context is too large. Please try a shorter or more specific topic."
-            print(f"[Brain] Classification error: {e}")
+        except MissingAPIKeyError:
+            raise
+        except Exception as exc:
+            print(f"[Brain] Classification error: {type(exc).__name__}")
             return "new_research"
 
-    def run(self, query: str, memory: ResearchMemory, vector_store: VectorStore) -> dict:
-        """
-        Main entry point for the research agent.
-
-        Args:
-            query: The user's input message
-            memory: ResearchMemory instance for this session
-            vector_store: VectorStore instance for this session
-
-        Returns:
-            dict with keys:
-                report         — markdown string
-                sources        — list of scored source dicts
-                sub_questions  — list of 3 sub-question strings
-                scores         — list of credibility scores
-                is_followup    — bool
-                error          — str or None
-                elapsed_sec    — float
-        """
-        start_time = time.time()
-        chat_history = memory.get_history()
-        classification = self._classify(query, memory)
-        is_followup = classification == "followup"
-
-        try:
-            if not is_followup:
-                result = self._run_new_research(
-                    query, chat_history, memory, vector_store
-                )
-            else:
-                result = self._run_followup(query, chat_history, vector_store)
-
-            elapsed = round(time.time() - start_time, 2)
-            result["elapsed_sec"] = elapsed
-            result["error"] = None
-
-            # Store in memory
-            memory.store_research(query, result)
-            memory.add_exchange(query, result.get("report", ""))
-
-            return result
-
-        except Exception as e:
-            elapsed = round(time.time() - start_time, 2)
-            return {
-                "report": f"An error occurred during research: {str(e)}",
-                "sources": [],
-                "sub_questions": [],
-                "scores": [],
-                "is_followup": is_followup,
-                "elapsed_sec": elapsed,
-                "error": str(e)
-            }
-
-    # ── New Research Pipeline ────────────────────────────────────────────────
-
-    def _run_new_research(
+    def run(
         self,
         query: str,
-        chat_history: list,
         memory: ResearchMemory,
-        vector_store: VectorStore
+        vector_store: VectorStore,
+        depth: str = "standard",
+        groq_api_key: Optional[str] = None,
+        tavily_api_key: Optional[str] = None,
+        on_step: Optional[Callable[[str, dict], None]] = None,
+        mode: str = "Web",
+        paper: Optional[dict] = None,
+        level: str = "Standard",
     ) -> dict:
-        """Full new-research pipeline: decompose → search → score → embed → synthesize."""
+        start = time.monotonic()
+        emit = on_step or (lambda _stage, _data: None)
+        cfg = DEPTH_CONFIG.get(depth, DEPTH_CONFIG["standard"])
+        previous = memory.get_last_report()
+        details = {}
+        try:
+            query = query.strip()
+            if not query or len(query) > 4000:
+                raise ValueError("Ask a question of up to 4,000 characters.")
+            if previous and previous["mode"] != mode:
+                raise ValueError("Choose New Topic to change the source.")
+            if mode == "My PDF":
+                if not paper:
+                    raise ValueError("Choose a PDF before asking your question.")
+                followup = bool(previous)
+                terms = f"{previous['query']} {query}" if previous and len(query.split()) < 6 else query
+                emit("paper", {"label": "Searching PDF pages"})
+                sources = select_passages(paper, terms, cfg["top_k"], vector_store)
+                emit("paper", {"label": f"Selected {len(sources)} PDF passages"})
+            elif mode == "Papers":
+                followup = bool(previous)
+                sources = previous["sources"] if previous else find_papers(query, cfg["top_k"])
+                if not sources:
+                    raise ValueError("No abstracts found. Try a narrower topic or upload a PDF.")
+                emit("paper", {"label": f"Using {len(sources)} Crossref abstracts"})
+            elif mode == "Web":
+                emit("classify", {"status": "running"})
+                classification = self._classify(query, memory, groq_api_key)
+                followup = classification == "followup"
+                emit("classify", {"status": "done", "mode": classification})
+                if followup:
+                    sources = self._retrieve(query, vector_store, previous, emit)
+                else:
+                    sources, details = self._web(query, cfg, groq_api_key, tavily_api_key, emit)
+            else:
+                raise ValueError("Choose Web, Papers or My PDF.")
 
-        # Step 1: Decompose into 3 sub-questions
-        sub_questions = decompose_query(query)
+            # Keep the same excerpts in the prompt and the on-screen evidence panel.
+            budget = min(2000, 8000 // max(len(sources), 1))
+            evidence = [dict(src, content=src["content"][:budget]) for src in sources]
+            emit("synthesize", {"status": "running"})
+            try:
+                answer = synthesize(
+                    query,
+                    evidence,
+                    memory.get_history() if followup else [],
+                    groq_api_key,
+                    details.get("sub_questions"),
+                    level,
+                )
+            except MissingAPIKeyError:
+                if mode == "Web" or not evidence:
+                    raise
+                # Keep the actual retrieved material useful even before BYOK setup.
+                quote = evidence[0]["content"][:450].strip()
+                if len(evidence[0]["content"]) > len(quote):
+                    quote = quote.rsplit(" ", 1)[0] + "…"
+                answer = {
+                    "report": f"Source preview [S1]\n\n{quote}",
+                    "sections": {"answer": quote},
+                    "preview": True,
+                    "checks": {"cited": [1], "unresolved": 0, "available": len(evidence)},
+                    "model_used": "Source preview",
+                }
+            emit("synthesize", {"status": "done", "model_used": answer["model_used"]})
+            if mode == "Web" and not followup:
+                # Switch context only once a new answer has succeeded.
+                if previous:
+                    vector_store.reset()
+                    memory.clear()
+                emit("embed", {"status": "running"})
+                try:
+                    count = vector_store.embed_sources(
+                        [dict(s, content=s["content"][:24000]) for s in sources]
+                    )
+                except Exception:
+                    count = 0
+                details["chunks_indexed"] = count
+                emit("embed", {"status": "done", "chunks_indexed": count})
 
-        # Step 2: Search each sub-question (4 results each)
-        search_results = multi_search(sub_questions)
-
-        # Step 3: Collect all sources
-        all_sources = []
-        for angle_key, angle_data in search_results.items():
-            all_sources.extend(angle_data.get("sources", []))
-
-        # Step 4: Score and filter to top 5
-        top_sources = score_sources(all_sources)
-
-        # Step 5: Embed top 5 sources into vector store
-        if top_sources:
-            vector_store.embed_sources(top_sources)
-
-        # Step 6: Synthesize structured report
-        synthesis = synthesize_report(
-            query=query,
-            sources=top_sources,
-            sub_questions=sub_questions,
-            chat_history=chat_history
-        )
-
-        scores = [s.get("credibility_score", 0) for s in top_sources]
-
-        return {
-            "report": synthesis["report"],
-            "sections": synthesis.get("sections", {}),
-            "sources": top_sources,
-            "sub_questions": sub_questions,
-            "scores": scores,
-            "search_angles": search_results,
-            "is_followup": False
-        }
-
-    # ── Follow-Up Pipeline ───────────────────────────────────────────────────
-
-    def _run_followup(
-        self,
-        query: str,
-        chat_history: list,
-        vector_store: VectorStore
-    ) -> dict:
-        """Follow-up pipeline: retrieve from vector store → synthesize focused answer."""
-
-        # Retrieve relevant chunks from vector store
-        context_chunks = vector_store.semantic_search(query, k=5)
-
-        if not context_chunks:
-            # Fallback: inform the user no context available
-            return {
-                "report": (
-                    "I don't have enough context from our previous research to "
-                    "answer that. Please try rephrasing or start a new research query."
-                ),
-                "sections": {},
-                "sources": [],
-                "sub_questions": [],
-                "scores": [],
-                "is_followup": True
+            result = {
+                **details,
+                **answer,
+                "sources": evidence,
+                "query": query,
+                "is_followup": followup,
+                "mode": mode,
+                "level": level,
+                "elapsed_sec": round(time.monotonic() - start, 2),
+                "error": None,
             }
-
-        # Generate focused answer
-        synthesis = synthesize_followup(
-            question=query,
-            context_chunks=context_chunks,
-            chat_history=chat_history
-        )
-
+            memory.store_research(query, result)
+            memory.add_exchange(query, result["report"])
+            return result
+        except (ValueError, MissingAPIKeyError) as exc:
+            error = str(exc)
+        except Exception as exc:
+            error = (
+                "Check your Groq API key."
+                if "Invalid GROQ_API_KEY" in str(exc)
+                else "Research could not finish. Check your API settings and retry."
+            )
+        # A failed first turn leaves the source selector unlocked. Discard any partial PDF index.
+        if not previous and mode == "My PDF":
+            vector_store.reset()
         return {
-            "report": synthesis["report"],
-            "sections": synthesis.get("sections", {}),
-            "sources": context_chunks,
-            "sub_questions": [],
-            "scores": [],
-            "is_followup": True
+            "query": query,
+            "report": error,
+            "error": error,
+            "sources": [],
+            "elapsed_sec": round(time.monotonic() - start, 2),
         }
+
+    def _web(self, query, cfg, groq_key, tavily_key, emit):
+        emit("decompose", {"status": "running"})
+        questions = decompose_query(query, api_key=groq_key)
+        emit("decompose", {"status": "done", "sub_questions": questions})
+        emit("search", {"status": "running"})
+        results = multi_search(questions, max_results=cfg["max_per_angle"], api_key=tavily_key)
+        raw = [src for angle in results.values() for src in angle.get("sources", [])]
+        emit("search", {"status": "done", "raw_count": len(raw)})
+        usable = [s for s in raw if (s.get("content") or "").strip() and safe_url(s.get("url", ""))]
+        if not usable:
+            raise ValueError("No usable web evidence found. Check your Tavily key or try another query.")
+        emit("score", {"status": "running"})
+        sources = score_sources(usable, top_k=cfg["top_k"])
+        emit("score", {"status": "done", "top_count": len(sources)})
+        return sources, {
+            "raw_source_count": len(raw),
+            "sub_questions": questions,
+            "scores": [s["credibility_score"] for s in sources],
+        }
+
+    def _retrieve(self, query, vector_store, previous, emit):
+        emit("retrieve", {"status": "running"})
+        chunks = (
+            vector_store.semantic_search(query, k=5)
+            if vector_store.get_stats()["embedded_chunks"]
+            else []
+        )
+        emit("retrieve", {"status": "done", "chunks_found": len(chunks)})
+        if not chunks:
+            emit("paper", {"label": "Using excerpts from this chat"})
+            return previous["sources"] if previous else []
+        by_url = {}
+        for chunk in chunks:
+            url = chunk["source"]
+            if url not in by_url:
+                by_url[url] = {
+                    "url": url,
+                    "title": chunk["title"],
+                    "angle": "Retrieved passage",
+                    "credibility_score": chunk.get("credibility_score"),
+                    "content": "",
+                }
+            by_url[url]["content"] += chunk["text"] + "\n"
+        return list(by_url.values())

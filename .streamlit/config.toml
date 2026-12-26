@@ -1,0 +1,16 @@
+[theme]
+base = "dark"
+primaryColor = "#b9a7ff"
+backgroundColor = "#080910"
+secondaryBackgroundColor = "#151722"
+textColor = "#f2f1fc"
+
+[server]
+headless = true
+enableCORS = true
+enableXsrfProtection = true
+# Keep the UI and the mounted WebSocket route on the same session registry.
+folderWatchBlacklist = ["**/voice"]
+
+[browser]
+gatherUsageStats = false
