@@ -3,6 +3,7 @@ ResearchAgent (brain.py) — Main orchestrator that classifies queries,
 runs multi-angle research or RAG follow-up answers, and emits live pipeline events.
 """
 
+import re
 import time
 from typing import Callable, Optional
 
@@ -24,6 +25,7 @@ Rules:
 - If there is no conversation history, it is ALWAYS "new_research"
 - If the message asks to go deeper, explain more, or asks about a sub-topic of recent research, it is "followup"
 - If the message introduces a completely different topic, it is "new_research"
+- If the user supplies a paper title to look up or asks for another paper, it is "new_research"
 - Return ONLY the string "new_research" or "followup" with no other text
 
 Conversation history summary:
@@ -31,6 +33,13 @@ Conversation history summary:
 
 Current message:
 {message}"""
+
+FRESH_SEARCH = re.compile(
+    r"\b(?:search|look up|find)\b.*\b(?:fresh|again|direct\w*|from scratch|new sources?)\b"
+    r"|\b(?:fresh|new) search\b"
+    r"|\b(?:not|without|ignore)\b.*\b(?:prev\w*|earlier|old|existing)\b.*\b(?:context|contect|sources?|results?)\b",
+    re.I,
+)
 
 DEPTH_CONFIG = {
     "quick": {"max_per_angle": 2, "top_k": 4},
@@ -52,7 +61,7 @@ class ResearchAgent:
         groq_api_key: Optional[str] = None,
     ) -> str:
         """Classify query as 'new_research' or 'followup'."""
-        if not memory.has_research():
+        if not memory.has_research() or FRESH_SEARCH.search(query):
             return "new_research"
 
         history_summary = memory.get_research_context()
@@ -79,6 +88,31 @@ class ResearchAgent:
         except Exception as exc:
             print(f"[Brain] Classification error: {type(exc).__name__}")
             return "new_research"
+
+    def _paper_query(self, query, memory, fresh, api_key):
+        # Only user questions may clarify a fresh search. Old excerpts and model
+        # answers cannot steer the new lookup.
+        earlier = [m["content"] for m in memory.get_history() if m["role"] == "user"][-3:] if fresh else []
+        try:
+            text, _ = invoke_groq(
+                messages=[
+                    {"role": "system", "content": (
+                        "Write one concise bibliographic search query. Fix typos and disambiguate "
+                        "the research field. If asked for a landmark paper and you know its title "
+                        "and author, use them as search terms. Preserve an explicit paper title. "
+                        "Earlier user questions are only for resolving references like 'it'. "
+                        "Return only search terms, no explanation."
+                    )},
+                    {"role": "user", "content": f"Earlier questions: {earlier}\nRequest: {query}"},
+                ],
+                temperature=0.1,
+                max_tokens=96,
+                api_key=api_key,
+            )
+            return text.strip().strip('"')[:350] or query
+        except Exception:
+            prior = memory.get_last_report()
+            return prior.get("search_query", prior["query"]) if fresh and prior else query
 
     def run(
         self,
@@ -113,11 +147,22 @@ class ResearchAgent:
                 sources = select_passages(paper, terms, cfg["top_k"], vector_store)
                 emit("paper", {"label": f"Selected {len(sources)} PDF passages"})
             elif mode == "Papers":
-                followup = bool(previous)
-                sources = previous["sources"] if previous else find_papers(query, cfg["top_k"])
+                fresh = bool(FRESH_SEARCH.search(query))
+                try:
+                    followup = self._classify(query, memory, groq_api_key) == "followup"
+                except MissingAPIKeyError:
+                    followup = False
+                if followup:
+                    sources = previous["sources"]
+                    details["search_query"] = previous.get("search_query", previous["query"])
+                else:
+                    search_query = self._paper_query(query, memory, fresh, groq_api_key)
+                    details["search_query"] = search_query
+                    emit("paper", {"label": "Looking up papers"})
+                    sources = find_papers(search_query, cfg["top_k"])
                 if not sources:
                     raise ValueError("No abstracts found. Try a narrower topic or upload a PDF.")
-                emit("paper", {"label": f"Using {len(sources)} Crossref abstracts"})
+                emit("paper", {"label": f"Using {len(sources)} paper sources"})
             elif mode == "Web":
                 emit("classify", {"status": "running"})
                 classification = self._classify(query, memory, groq_api_key)
@@ -158,11 +203,11 @@ class ResearchAgent:
                     "model_used": "Source preview",
                 }
             emit("synthesize", {"status": "done", "model_used": answer["model_used"]})
-            if mode == "Web" and not followup:
-                # Switch context only once a new answer has succeeded.
-                if previous:
+            if previous and not followup:
+                memory.clear()
+                if mode == "Web":
                     vector_store.reset()
-                    memory.clear()
+            if mode == "Web" and not followup:
                 emit("embed", {"status": "running"})
                 try:
                     count = vector_store.embed_sources(

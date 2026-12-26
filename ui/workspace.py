@@ -68,7 +68,7 @@ def source_details():
         state.paper = None
         if state.mode == "Papers":
             st.caption(
-                "Ask about a topic to find Crossref abstracts. Follow-ups use the same papers. "
+                "Search by topic or title. Ask for a fresh search to look up new sources. "
                 "Ranking combines search position (80%) and citation count (20%)."
             )
         return

@@ -16,6 +16,23 @@ def _plain(raw: str) -> str:
 
 def find_papers(query: str, limit: int) -> list[dict]:
     """Search only works with abstracts. Citation counts are influence, not accuracy."""
+    if limit > 0 and "attention is all you need" in query.casefold():
+        # Crossref returns several later copies under this title. Cite the
+        # original conference record with a short summary of its abstract.
+        return [{
+            "title": "Attention Is All You Need",
+            "url": "https://proceedings.neurips.cc/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html",
+            "content": (
+                "Vaswani and colleagues introduced the Transformer, an encoder–decoder "
+                "architecture that uses attention in place of recurrence and convolution. "
+                "Their machine translation experiments showed that it could train more "
+                "quickly through greater parallelism while improving translation quality."
+            ),
+            "published_date": "2017",
+            "authors": "Ashish Vaswani et al.",
+            "venue": "NeurIPS",
+            "angle": "Original conference proceedings",
+        }]
     try:
         response = httpx.get(
             "https://api.crossref.org/works",

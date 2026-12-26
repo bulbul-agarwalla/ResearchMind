@@ -31,10 +31,10 @@ Ask a question by typing or speaking. ResearchMind keeps the written response on
 | Source | What the answer uses | Keys |
 |---|---|---|
 | Web | Three parallel Tavily searches, source ranking and ChromaDB follow-ups | Groq and Tavily |
-| Papers | Crossref abstracts with DOI links, year, authors and citation counts | Groq for explanations |
+| Papers | Crossref abstracts and a verified proceedings record for the original Transformer paper | Groq for explanations |
 | My PDF | Page-numbered passages from a text PDF, retrieved using MiniLM or keyword search | Groq for explanations |
 
-Without a Groq key, Papers and My PDF show a labelled source preview. Try typing **solar panel efficiency** in Papers. For a new paper search or to switch source, select **New Topic**. Follow-ups in Papers use the same abstract excerpts.
+Without a Groq key, Papers and My PDF show a labelled source preview. Try typing **solar panel efficiency** in Papers. Ask for a fresh search or enter a different title to look up new papers. Use **New topic** to switch between Papers, Web and My PDF.
 
 ### Models and keys
 

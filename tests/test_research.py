@@ -92,6 +92,9 @@ def test_no_evidence_skips_generation(monkeypatch):
 
 def test_followup_keeps_papers_and_context(monkeypatch):
     agent, memory = ResearchAgent(), ResearchMemory()
+    monkeypatch.setattr("agent.brain.invoke_groq", Mock(side_effect=[
+        ("Original topic", "fake"), ("followup", "fake"),
+    ]))
     find = Mock(
         return_value=[{"title": "Test", "url": "https://example.org", "content": "The evidence"}]
     )
@@ -107,6 +110,7 @@ def test_followup_keeps_papers_and_context(monkeypatch):
 
 def test_separate_sessions_and_clear_start_with_fresh_papers(monkeypatch):
     agent, first, second = ResearchAgent(), ResearchMemory(), ResearchMemory()
+    monkeypatch.setattr(ResearchAgent, "_paper_query", lambda self, query, *_: query)
     find = Mock(side_effect=lambda query, count: [
         {"title": query, "url": "https://example.org", "content": f"Excerpt on {query}"}
     ])
@@ -209,3 +213,25 @@ def test_gpt_oss_citation_brackets():
     text, checks = check_references("A【S1】. B ［S2］. C【S1, S2】. D【S9】.", [{}, {}])
     assert text == "A[S1]. B [S2]. C[S1] [S2]. D(unmatched reference)."
     assert checks == {"cited": [1, 2], "unresolved": 1, "available": 2}
+
+
+def test_fresh_paper_search_replaces_previous_sources(monkeypatch):
+    agent, memory = ResearchAgent(), ResearchMemory()
+    power = {"title": "Power transformers", "url": "https://example.org", "content": "Old evidence"}
+    memory.store_research("famous tranformer paper in ia", {"mode": "Papers", "sources": [power],
+                                                          "query": "famous tranformer paper in ia"})
+    memory.add_exchange("famous tranformer paper in ia", "Old answer")
+    rewrite = Mock(return_value=("Attention Is All You Need Vaswani", "fake"))
+    llm = Mock(return_value=("Vaswani et al. introduced the Transformer [S1].", "fake"))
+    monkeypatch.setattr("agent.brain.invoke_groq", rewrite)
+    monkeypatch.setattr("agent.synthesizer.invoke_groq", llm)
+    result = agent.run("can you sercah it from dircet availble not from the prev contect",
+                       memory, Mock(), mode="Papers")
+    assert result["error"] is None and not result["is_followup"]
+    source, = result["sources"]
+    assert source["title"] == "Attention Is All You Need"
+    assert source["url"].startswith("https://proceedings.neurips.cc/")
+    assert result["checks"]["cited"] == [1]
+    assert "Old evidence" not in llm.call_args.kwargs["messages"][1]["content"]
+    assert "Old answer" not in rewrite.call_args.kwargs["messages"][1]["content"]
+    assert memory.total_queries() == 1
