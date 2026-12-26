@@ -28,7 +28,7 @@ def transcribe(audio: bytes, mime: str, api_key: str = "") -> str:
                 temperature=0,
             )
     except (MissingAPIKeyError, AuthenticationError) as exc:
-        raise VoiceError("Check your Groq key in API Keys to use dictation.") from exc
+        raise VoiceError("Transcription is unavailable. Type your question instead.") from exc
     except RateLimitError as exc:
         raise VoiceError("Groq is busy. Please wait a moment or type your question.") from exc
     except APIError as exc:

@@ -191,9 +191,9 @@ class ResearchAgent:
             error = str(exc)
         except Exception as exc:
             error = (
-                "Check your Groq API key."
+                "Answer generation is unavailable. Please try again later."
                 if "Invalid GROQ_API_KEY" in str(exc)
-                else "Research could not finish. Check your API settings and retry."
+                else "Research could not finish. Please try again later."
             )
         # A failed first turn leaves the source selector unlocked. Discard any partial PDF index.
         if not previous and mode == "My PDF":
@@ -216,7 +216,7 @@ class ResearchAgent:
         emit("search", {"status": "done", "raw_count": len(raw)})
         usable = [s for s in raw if (s.get("content") or "").strip() and safe_url(s.get("url", ""))]
         if not usable:
-            raise ValueError("No usable web evidence found. Check your Tavily key or try another query.")
+            raise ValueError("No usable web evidence found. Try another query or use Papers.")
         emit("score", {"status": "running"})
         sources = score_sources(usable, top_k=cfg["top_k"])
         emit("score", {"status": "done", "top_count": len(sources)})

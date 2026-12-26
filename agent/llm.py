@@ -24,8 +24,7 @@ def get_groq_api_key(override_key: Optional[str] = None) -> str:
     key = (override_key or os.getenv("GROQ_API_KEY") or "").strip()
     if not key:
         raise MissingAPIKeyError(
-            "GROQ_API_KEY is not set. Add it to your .env file, deployment environment, "
-            "or enter it in the API Keys panel."
+            "Answer generation is unavailable. Please try again later."
         )
     return key
 

@@ -18,8 +18,7 @@ def get_tavily_api_key(override_key: Optional[str] = None) -> str:
     key = (override_key or os.getenv("TAVILY_API_KEY") or "").strip()
     if not key:
         raise MissingAPIKeyError(
-            "TAVILY_API_KEY is not set. Add it to your .env file, deployment environment, "
-            "or enter it in the API Keys panel."
+            "Web search is unavailable. Try Papers or My PDF."
         )
     return key
 

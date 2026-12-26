@@ -46,13 +46,9 @@ def clear_voice():
 def chat_prompt(input_slot) -> str | None:
     """Send typed and spoken questions through the same agent and memory."""
     state = st.session_state
-    key = state.groq_api_key.strip()
     session = state.get("voice_session")
-    if session and session.api_key != key:
-        clear_voice()
-        session = None
     if transport.enabled and not session:
-        session = state.voice_session = transport.VoiceSession(key)
+        session = state.voice_session = transport.VoiceSession("")
 
     latest = state.messages[-1] if state.messages else {}
     reply = spoken_text(state.last_result) if latest.get("meta") else ""
@@ -64,7 +60,7 @@ def chat_prompt(input_slot) -> str | None:
             "auto": state.get("voice_reply_turn") == len(state.messages)
             or state.get("read_aloud", False),
             "token": session.token if session else None,
-            "configured": bool(key or os.getenv("GROQ_API_KEY")),
+            "configured": bool(os.getenv("GROQ_API_KEY")),
             "maxSeconds": MAX_SECONDS,
             "maxBytes": MAX_BYTES,
             "reply": reply,
@@ -86,7 +82,7 @@ def chat_prompt(input_slot) -> str | None:
         try:
             with st.spinner("Transcribing…"):
                 audio = b64decode(recording["audio"], validate=True)
-                transcript = transcribe(audio, recording.get("mime"), key)
+                transcript = transcribe(audio, recording.get("mime"))
         except (VoiceError, ValueError) as exc:
             st.warning(str(exc) if isinstance(exc, VoiceError) else "Please record again.")
             return None

@@ -24,7 +24,6 @@ from agent.brain import ResearchAgent
 from agent.evidence import bibliography
 from ui.workspace import (
     append_answer,
-    api_menu,
     settings_menu,
     property_lens,
     property_checklist,
@@ -56,8 +55,6 @@ def _init_state():
         "sources": [],
         "last_result": None,
         "depth": "standard",
-        "groq_api_key": "",
-        "tavily_api_key": "",
         "prompt_trigger": None,
         "mode": "Web",
         "paper": None,
@@ -94,7 +91,6 @@ def _reset_topic():
 def render_navigation():
     with st.container(key="navbar", horizontal=True, vertical_alignment="center"):
         st.html(BRAND)
-        api_menu()
         settings_menu()
         if state.messages and st.button("New topic", icon=":material/add:", type="primary"):
             _reset_topic()
@@ -139,7 +135,7 @@ def render_message(index, msg):
     )
     if meta.get("preview"):
         st.text(meta["preview"] if isinstance(meta["preview"], str) else msg["content"])
-        st.caption("Add a Groq key under API Keys and ask again for an explanation.")
+        st.caption("Showing a source preview while explanations are unavailable.")
     else:
         st.markdown(re.sub(r"\s*<br\s*/?>\s*", " · ", msg["content"], flags=re.I))
     checks = meta.get("checks")
@@ -219,8 +215,6 @@ def run_turn(prompt):
             memory=state.memory,
             vector_store=state.vector_store,
             depth=state.depth,
-            groq_api_key=state.groq_api_key or None,
-            tavily_api_key=state.tavily_api_key or None,
             on_step=on_step,
             mode=state.mode,
             paper=state.paper,

@@ -65,7 +65,7 @@ def test_recording_size_limit(client, monkeypatch):
 
 def test_speech_and_silence(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    with pytest.raises(speech.VoiceError, match="Groq key"):
+    with pytest.raises(speech.VoiceError, match="Transcription is unavailable"):
         speech.transcribe(b"abc", "audio/wav")
     for prob in (0.1, 0.95):
         response = httpx.Response(
@@ -101,7 +101,7 @@ def test_voice_button_routes_and_selected_speaker(monkeypatch, streamed, submit)
         __getattr__ = dict.__getitem__
         __setattr__ = dict.__setitem__
 
-    state = State(groq_api_key="", session_id="sample", messages=[], mode="Web",
+    state = State(session_id="sample", messages=[], mode="Web",
                   prompt_trigger=None, last_result=None, voice_preferences={"speaker": "test-voice"})
     monkeypatch.setattr(controls.st, "session_state", state)
     monkeypatch.setattr(transport, "enabled", streamed)
@@ -119,7 +119,7 @@ def test_voice_button_routes_and_selected_speaker(monkeypatch, streamed, submit)
     if streamed:
         stt.assert_not_called()
     else:
-        stt.assert_called_once_with(b"abc", "audio/webm", "")
+        stt.assert_called_once_with(b"abc", "audio/webm")
     event.transcript = None
     state.messages = [{}, {"meta": True}]
     state.last_result = {"report": "Reply"}

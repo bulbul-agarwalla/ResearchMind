@@ -147,7 +147,7 @@ export default function ({ parentElement, data, setTriggerValue }) {
   async function start(button) {
     if (recorder?.state === "recording") return finish();
     if (active) return;
-    if (!data.configured) return fail("Add a Groq key under API Keys to use the microphone.");
+    if (!data.configured) return fail("Transcription is unavailable. Type your question instead.");
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)
       return fail("Recording needs a supported browser on HTTPS or localhost.");
     const mime = ["audio/webm", "audio/mp4"].find(type => MediaRecorder.isTypeSupported(type));

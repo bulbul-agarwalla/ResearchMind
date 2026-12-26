@@ -1,7 +1,5 @@
 """Workspace controls for research scope and the current session."""
 
-import os
-
 import streamlit as st
 
 from agent.synthesizer import LEVELS
@@ -17,26 +15,6 @@ def append_answer(result: dict):
     scores = [s["credibility_score"] for s in sources if s.get("credibility_score") is not None]
     meta = {**result, "avg_score": round(sum(scores) / len(scores)) if scores else 0}
     state.messages.append({"role": "assistant", "content": result["report"], "meta": meta})
-
-
-def api_menu():
-    state = st.session_state
-    with st.popover("API Keys", icon=":material/key:", key="api"):
-        st.markdown("**API connections**")
-        for label, field, purpose in (
-            ("Groq", "groq_api_key", "Answers and voice transcription"),
-            ("Tavily", "tavily_api_key", "Live web search"),
-        ):
-            configured = bool(state[field] or os.getenv(field.upper()))
-            status = "Configured" if configured else "Missing"
-            st.caption(f"{purpose} · {status}")
-            state[field] = st.text_input(
-                f"{label} API key",
-                value=state[field],
-                placeholder="Use local key" if os.getenv(field.upper()) else "Enter key",
-                type="password",
-            )
-        st.caption("Overrides apply to this session only.")
 
 
 def settings_menu():

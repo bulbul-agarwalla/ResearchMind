@@ -38,7 +38,7 @@ Without a Groq key, Papers and My PDF show a labelled source preview. Try typing
 
 ### Models and keys
 
-Open **API Keys** to override the local configuration for this tab. For automatic setup, set `GROQ_API_KEY` and `TAVILY_API_KEY` in a private `.env` file and restart the server. Groq handles text generation with GPT-OSS 120B and falls back to GPT-OSS 20B. Voice transcription uses Whisper Large V3 Turbo. No separate key is needed for browser speech synthesis.
+For local setup, set `GROQ_API_KEY` and `TAVILY_API_KEY` in a private `.env` file and restart the server. Groq handles text generation with GPT-OSS 120B and falls back to GPT-OSS 20B. Voice transcription uses Whisper Large V3 Turbo. No separate key is needed for browser speech synthesis.
 
 ### Voice
 
@@ -62,7 +62,6 @@ Open **API Keys** to override the local configuration for this tab. For automati
 4. **Per-Session ChromaDB RAG**: Embeds ranked evidence into isolated `session_{uuid}` collections using lightweight ONNX embeddings (`all-MiniLM-L6-v2`) for fast cold starts and low memory footprint.
 5. **Live Agent Pipeline Trace**: Real-time step-by-step execution trace in the UI (`Classify → Decompose → Parallel Search → Score → Synthesize → Embed`).
 6. **PDF & Markdown Export + Suggested Follow-ups**: One-click downloadable PDF reports (via `fpdf2`), Markdown export, and AI-generated follow-up chips.
-7. **BYOK (Bring Your Own Key) Support**: Reads `GROQ_API_KEY` and `TAVILY_API_KEY` from environment variables with an optional in-app API Keys popover for public demos.
 
 ---
 
@@ -106,7 +105,7 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-# Optional: set GROQ_API_KEY and TAVILY_API_KEY in .env or enter them via API Keys
+# Optional: set GROQ_API_KEY and TAVILY_API_KEY in .env
 
 streamlit run server.py
 ```
@@ -115,7 +114,7 @@ streamlit run server.py
 
 ## Deployment
 
-The [ResearchMind Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind) runs the Docker app on port 7860. Pushes to main sync through GitHub Actions using the repository secret HF_TOKEN. Configure GROQ_API_KEY and TAVILY_API_KEY in the Space secrets for shared access. Without them, visitors can supply their own keys in the app.
+The [ResearchMind Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind) runs the Docker app on port 7860. Pushes to main sync through GitHub Actions using the repository secret HF_TOKEN. Configure GROQ_API_KEY and TAVILY_API_KEY in the Space secrets for shared access. Visitors use the server configuration automatically.
 
 Launch **server.py** for the microphone WebSocket. Use a single server process with WebSocket forwarding. Restart the server after editing the voice package so the WebSocket and controls reload together. When the custom route is unavailable, including when running **app.py** directly, the same controls send one completed recording through Streamlit.
 
