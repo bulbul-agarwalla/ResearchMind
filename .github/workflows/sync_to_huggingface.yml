@@ -31,12 +31,28 @@ jobs:
           git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/release"
           python - <<'PY'
           import os
+          from pathlib import Path
+
           from huggingface_hub import HfApi
+
+          release = Path(os.environ["RUNNER_TEMP"]) / "release"
+          readme = release / "README.md"
+          space_metadata = """---
+          title: ResearchMind
+          colorFrom: blue
+          colorTo: purple
+          sdk: docker
+          app_port: 7860
+          pinned: false
+          ---
+
+          """
+          readme.write_text(space_metadata + readme.read_text(encoding="utf-8"), encoding="utf-8")
 
           HfApi().upload_folder(
               repo_id="agarwallabulbul/ResearchMind",
               repo_type="space",
-              folder_path=os.path.join(os.environ["RUNNER_TEMP"], "release"),
+              folder_path=release,
               ignore_patterns=[".github/**", ".env*", "**/.env*", ".streamlit/secrets.toml", "data/**"],
               commit_message="Deploy ResearchMind " + os.environ["GITHUB_SHA"][:12],
           )

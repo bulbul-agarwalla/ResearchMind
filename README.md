@@ -1,144 +1,99 @@
----
-title: ResearchMind
-emoji: 🤖
-colorFrom: blue
-colorTo: purple
-sdk: docker
-app_port: 7860
-pinned: false
----
+# ResearchMind
 
-<div align="center">
-  <h1>🔬 ResearchMind</h1>
-  <p><strong>Voice-enabled research assistant for the web, academic papers and PDFs</strong></p>
+ResearchMind is a voice-enabled research assistant for web sources, academic papers, and uploaded PDFs. Ask a question by typing or speaking, inspect the passages behind the answer, and export the report as PDF or Markdown.
 
-  [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-  [![Powered by Groq](https://img.shields.io/badge/Powered%20by-Groq-f59e0b?logo=groq&logoColor=white)](https://groq.com/)
-  [![ChromaDB](https://img.shields.io/badge/Vector%20DB-ChromaDB-purple.svg)](https://www.trychroma.com/)
-  [![Streamlit](https://img.shields.io/badge/UI-Streamlit-ff4b4b.svg)](https://streamlit.io/)
-</div>
+[Live demo](https://agarwallabulbul-researchmind.hf.space/) · [Hugging Face Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind) · [Evaluation results](evaluation/RESULTS.md)
 
----
+## Research modes
 
-![ResearchMind desktop interface](docs/researchmind-desktop.png)
+| Mode | New question or fresh search | Follow-up |
+| --- | --- | --- |
+| **Web** | Decomposes the question into three search angles, runs Tavily searches in parallel, then deduplicates and ranks the results. | Retrieves matching passages from the current topic’s ChromaDB index, with the previous answer’s excerpts as a fallback. |
+| **Papers** | Looks up academic abstracts in Crossref. For *Attention Is All You Need*, it uses the original NeurIPS proceedings record. | Reuses the current paper excerpts. A fresh-search request or a different paper title triggers a new lookup. |
+| **My PDF** | Extracts text from an uploaded PDF and retrieves relevant passages with page numbers. | Searches the same document using semantic retrieval, with keyword matching as a fallback. |
 
-[Mobile preview](docs/researchmind-mobile.png)
+Select **New topic** to switch modes. In **Web**, ask to “search again” to run Tavily again from the current mode. The Web mode also includes **Property Lens**, a form for researching a neighbourhood and reviewing the resulting evidence against a due diligence checklist.
 
-## ⚡ Overview
-
-Ask a question by typing or speaking. ResearchMind keeps the written response on screen and lets you listen to a summary, inspect source passages and download PDF or Markdown reports. Under **Settings**, choose **Simple**, **Standard** or **Technical** for the next explanation. The animated particle globe responds to pointer movement and respects reduced-motion preferences.
-
-| Source | What the answer uses | Keys |
-|---|---|---|
-| Web | Three parallel Tavily searches, source ranking and ChromaDB follow-ups | Groq and Tavily |
-| Papers | Crossref abstracts and a verified proceedings record for the original Transformer paper | Groq for explanations |
-| My PDF | Page-numbered passages from a text PDF, retrieved using MiniLM or keyword search | Groq for explanations |
-
-Without a Groq key, Papers and My PDF show a labelled source preview. Try typing **solar panel efficiency** in Papers. Ask for a fresh search or enter a different title to look up new papers. Use **New topic** to switch between Papers, Web and My PDF.
-
-### Models and keys
-
-For local setup, set `GROQ_API_KEY` and `TAVILY_API_KEY` in a private `.env` file and restart the server. Groq handles text generation with GPT-OSS 120B and falls back to GPT-OSS 20B. Voice transcription uses Whisper Large V3 Turbo. No separate key is needed for browser speech synthesis.
-
-### Voice
-
-- **Dictate** records a question. **Finish** puts a transcript in the composer to edit before sending. **Cancel** discards the recording.
-- Click **Voice chat** and allow microphone access. Speak when **Listening** appears, then click **Finish & send**. The question and written answer appear in the chat. The browser reads the summary or follow-up answer aloud. Click **Voice chat** again for another turn. Each recording ends automatically at one minute.
-- Under **Settings → Assistant voice**, choose a browser voice and use **Preview** to hear a sample. The selection applies to spoken answers and the Listen button for this tab. Refreshing restores the browser default. Enable **Read typed replies aloud** to hear typed answers automatically.
-- **Listen** and **Stop audio** use browser speech synthesis. The browser supplies the voice, which can vary by device and may use an online service. Playback is limited to roughly 900 characters.
-- On localhost or HTTPS, MediaRecorder sends WebM or MP4 chunks approximately every 250 ms over the same-origin WebSocket at `/voice`. The server holds one turn in memory, up to 4 MiB. Only completed recordings go to [Groq Whisper](https://console.groq.com/docs/speech-to-text). Transcription runs after the turn ends. There are no live partial transcripts or always-on microphones.
-
-### Sources, privacy and memory
-
-- [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) returns up to 20 candidates with abstracts. The ranking uses 80% search position and 20% log-scaled citations, capped at 1,000. Citation count measures influence. It cannot establish accuracy, and works without indexed abstracts may be missing.
-- PDF extraction uses pypdf on the app server. Upload one unlocked text PDF up to 10 MB, 150 pages and 600,000 extracted characters. Scanned files require OCR first. Selected passages, the question and recent conversation context go to Groq for generation. The full file is not sent to Groq.
-- Inline IDs such as `[S1]` refer to **Sources & evidence** for that turn. Unknown references are flagged. Open **Read passage** to judge whether a claim is supported. Source scores are ranking heuristics.
-- **Session-only context.** Typed and spoken follow-ups use recent messages and sources from the current topic. Select **New topic**, refresh the page or open a new tab to start fresh. ResearchMind has no login or saved chat library. Download a report before leaving if you want to keep it.
-
-### Web research pipeline
-1. **Intent Classification**: Automatically routes queries between **New Multi-Angle Research** and **RAG Follow-up Q&A**.
-2. **Parallel 3-Angle Search**: Breaks queries into 3 complementary sub-questions and searches live web sources concurrently via `ThreadPoolExecutor` + Tavily.
-3. **3-Factor Credibility Scoring Engine**: Deduplicates URLs across angles and scores sources on **Domain Authority**, **Recency**, and **Semantic Relevance**.
-4. **Per-Session ChromaDB RAG**: Embeds ranked evidence into isolated `session_{uuid}` collections using lightweight ONNX embeddings (`all-MiniLM-L6-v2`) for fast cold starts and low memory footprint.
-5. **Live Agent Pipeline Trace**: Real-time step-by-step execution trace in the UI (`Classify → Decompose → Parallel Search → Score → Synthesize → Embed`).
-6. **PDF & Markdown Export + Suggested Follow-ups**: One-click downloadable PDF reports (via `fpdf2`), Markdown export, and AI-generated follow-up chips.
-
----
-
-## 🏗️ Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    Mic[Microphone] --> Socket[WebSocket] --> Whisper[Groq Whisper]
-    Whisper --> User([Question])
-    User --> Scope{Research source}
-    Scope -->|Papers| Crossref[Abstract ranking]
-    Scope -->|My PDF| PDF[Page retrieval]
-    Crossref --> Focus[Grounded answer]
-    PDF --> Focus
-    Scope -->|Web| Classifier{Intent Classifier}
+    Typed["Typed question"] --> UI["Browser and Streamlit interface"]
+    Mic["Microphone via MediaRecorder"] --> Audio["Audio over /voice WebSocket"]
+    Audio --> STT["Groq Whisper transcription"]
+    STT --> UI
+    UI --> Agent["Python research orchestrator"]
 
-    Classifier -- New Research --> Decomposer[3-Angle Query Decomposer]
-    Decomposer -- Parallel Search --> Search[Tavily Web Search]
-    Search --> Scorer[Deduplication & 3-Factor Scorer]
-    Scorer -- Top Sources --> VectorStore[(Per-Session ChromaDB)]
-    Scorer --> Synthesizer[Structured report]
-    Checks --> Export[PDF / Markdown Export and Follow-ups]
+    Agent -->|New or fresh Web search| Web["Query decomposition, Tavily search, and ranking"]
+    Agent -->|Web follow-up| Retrieve["Semantic passage retrieval"]
+    Web -->|Index selected sources| Index[("Session ChromaDB index")]
+    Index --> Retrieve
+    Agent -->|Papers| Papers["Crossref lookup or current paper excerpts"]
+    Agent -->|My PDF| PDF["pypdf extraction and page retrieval"]
 
-    Classifier -- Follow-up --> VectorRetrieve[Semantic Vector Retrieval]
-    VectorRetrieve --> VectorStore
-    VectorRetrieve --> Focus
-    Synthesizer --> Checks[Citation checks]
-    Focus --> Checks
-    Checks --> Chat[Written reply and optional speech]
+    Web --> Evidence["Selected source excerpts"]
+    Retrieve --> Evidence
+    Papers --> Evidence
+    PDF --> Evidence
+    Evidence --> Generate["Groq GPT-OSS via LangChain"]
+    Generate --> Citations["Citation ID and link validation"]
+    Citations --> Reply["Written answer and source inspector"]
+    Reply --> Export["PDF and Markdown exports"]
+    Reply --> TTS["Optional browser speech synthesis"]
 ```
 
----
+- **Application and transport** use Streamlit for the interface and Starlette for the same-origin `/voice` WebSocket.
+- **Generation** uses GPT-OSS 120B through LangChain’s `ChatGroq`, with GPT-OSS 20B as a fallback. The selected excerpts appear in both the generation prompt and the source inspector.
+- **Retrieval** uses ChromaDB with ONNX `all-MiniLM-L6-v2` embeddings. The in-memory collections are scoped to individual sessions.
+- **Citation validation** maps inline references such as `[S1]` to the evidence supplied for that answer. It flags unknown references. Claim-level support still requires reading the cited passage.
 
-## 🚀 Run Locally
+## Voice and session handling
+
+- **Dictate** transcribes a recording into the composer so you can edit it before sending.
+- **Voice chat** submits the transcript and reads the answer summary aloud. Under **Settings → Assistant voice**, you can choose and preview the voices available in your browser.
+- The browser streams recording chunks over the WebSocket on HTTPS or localhost. Groq Whisper Large V3 Turbo transcribes the recording after the turn ends. Each recording is capped at one minute and 4 MiB. When the app runs without the custom route, the browser sends the completed recording through Streamlit.
+- Chat context, source excerpts, and the retrieval index live in the current session. Refreshing or selecting **New topic** starts a fresh conversation. Groq receives the completed audio for transcription and selected passages for answer generation.
+- PDF uploads support unlocked, text-based documents up to 10 MB, 150 pages, and 600,000 extracted characters. Scans require OCR before upload.
+
+## Run locally
+
+Use Python 3.11 or later.
 
 ```bash
 git clone https://github.com/bulbul-agarwalla/ResearchMind.git
 cd ResearchMind
-
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
-
-# Optional: set GROQ_API_KEY and TAVILY_API_KEY in .env
-
-streamlit run server.py
+python -m pip install -r requirements.txt
 ```
 
----
+Create a local `.env` file with the server credentials.
+
+```dotenv
+GROQ_API_KEY=your_groq_key
+TAVILY_API_KEY=your_tavily_key
+```
+
+Groq powers generated answers and speech transcription. Tavily is required for Web searches. Papers and My PDF can show source previews when the Groq key is missing. Browser speech playback uses the device’s available voices.
+
+```bash
+python -m streamlit run server.py
+```
+
+Open [localhost:8501](http://localhost:8501/) and grant microphone permission when using voice input.
 
 ## Deployment
 
-The [ResearchMind Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind) runs the Docker app on port 7860. Pushes to main sync through GitHub Actions using the repository secret HF_TOKEN. Configure GROQ_API_KEY and TAVILY_API_KEY in the Space secrets for shared access. Visitors use the server configuration automatically.
+The live Hugging Face Space uses the repository’s Dockerfile and serves the app on port `7860`. When `main` is updated, GitHub Actions adds the Space configuration to the deploy copy of this README and uploads the release. The workflow reads `HF_TOKEN` from GitHub Actions secrets. The running Space reads `GROQ_API_KEY` and `TAVILY_API_KEY` from its Space secrets.
 
-Launch **server.py** for the microphone WebSocket. Use a single server process with WebSocket forwarding. Restart the server after editing the voice package so the WebSocket and controls reload together. When the custom route is unavailable, including when running **app.py** directly, the same controls send one completed recording through Streamlit.
+To run the same container locally with the `.env` file:
 
-### Option 1: Render (Free Tier Ready)
-- Push this repository to GitHub.
-- Create a **New Blueprint** or **Web Service** on [render.com](https://render.com) — `render.yaml` is included.
-- Set `GROQ_API_KEY` and `TAVILY_API_KEY` in Render's Environment Variables.
-
-### Option 2: Docker (Railway / Fly.io / Cloud Run)
 ```bash
 docker build -t researchmind .
-docker run -p 7860:7860 \
-  -e GROQ_API_KEY=your_key_here \
-  -e TAVILY_API_KEY=your_key_here \
-  researchmind
+docker run --rm -p 7860:7860 --env-file .env researchmind
 ```
-The container automatically binds to `${PORT:-7860}`.
 
-### Option 3: Streamlit Community Cloud
-- Connect the GitHub repo at [share.streamlit.io](https://share.streamlit.io), select `server.py`, and add `GROQ_API_KEY` / `TAVILY_API_KEY` in **Secrets**.
-
----
-
-## 🧪 Running Tests
+## Tests and evaluation
 
 ```bash
 python -m pip install pytest
@@ -147,4 +102,15 @@ python -m evaluation.benchmark
 python -m evaluation.benchmark --semantic
 ```
 
-See [experiment results and limitations](evaluation/RESULTS.md) for the offline comparison and optional live benchmark.
+The tests cover research routing, citation mapping, PDF extraction and export, and voice transcription and transport. The benchmark compares PDF passage retrieval against labelled examples. The semantic run may download the MiniLM model on first use. Results, failure cases, and evaluation limits are documented in [evaluation/RESULTS.md](evaluation/RESULTS.md).
+
+## Repository layout
+
+| Path | Responsibility |
+| --- | --- |
+| [`app.py`](app.py) and [`server.py`](server.py) | Streamlit application and WebSocket entry point |
+| [`agent/`](agent/) | Query routing, source ranking, answer generation, and citation validation |
+| [`utils/`](utils/) and [`vector_store/`](vector_store/) | Search integrations, PDF passage retrieval, and session vector index |
+| [`voice/`](voice/) and [`ui/`](ui/) | Voice recording, transcription, playback controls, and interface |
+| [`output/`](output/) | PDF report rendering |
+| [`tests/`](tests/) and [`evaluation/`](evaluation/) | Automated tests and retrieval benchmarks |
