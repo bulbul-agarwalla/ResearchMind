@@ -1,59 +1,47 @@
 # ResearchMind
 
-ResearchMind is a voice-enabled research assistant for web sources, academic papers, and uploaded PDFs. Ask a question by typing or speaking, inspect the passages behind the answer, and export the report as PDF or Markdown.
+ResearchMind is a voice-enabled research assistant for the web, academic papers, and PDFs. It pairs each answer with the excerpts used to generate it, so readers can inspect the evidence, ask follow-up questions, and export the report.
 
-[Live demo](https://agarwallabulbul-researchmind.hf.space/) · [Hugging Face Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind) · [Evaluation results](evaluation/RESULTS.md)
+[Open the live demo](https://agarwallabulbul-researchmind.hf.space/) · [Read the evaluation](evaluation/RESULTS.md)
 
-## Research modes
+## Research workflow
 
-| Mode | New question or fresh search | Follow-up |
+| Mode | How it finds evidence | How follow-ups work |
 | --- | --- | --- |
-| **Web** | Decomposes the question into three search angles, runs Tavily searches in parallel, then deduplicates and ranks the results. | Retrieves matching passages from the current topic’s ChromaDB index, with the previous answer’s excerpts as a fallback. |
-| **Papers** | Looks up academic abstracts in Crossref. For *Attention Is All You Need*, it uses the original NeurIPS proceedings record. | Reuses the current paper excerpts. A fresh-search request or a different paper title triggers a new lookup. |
-| **My PDF** | Extracts text from an uploaded PDF and retrieves relevant passages with page numbers. | Searches the same document using semantic retrieval, with keyword matching as a fallback. |
+| **Web** | Runs three parallel Tavily searches, deduplicates results, and ranks sources by relevance, recency, and domain. | Retrieves passages from the current topic with ChromaDB. An explicit request to search again runs a new Tavily search. |
+| **Papers** | Looks up academic abstracts in Crossref. A verified NeurIPS record is used for the original Transformer paper. | Uses the current papers for questions about their content. A new title or a request to search again starts a fresh lookup. |
+| **My PDF** | Extracts text with pypdf and returns passages with page numbers. | Searches the uploaded document with semantic retrieval and falls back to keywords when the index is unavailable. |
 
-Select **New topic** to switch modes. In **Web**, ask to “search again” to run Tavily again from the current mode. The Web mode also includes **Property Lens**, a form for researching a neighbourhood and reviewing the resulting evidence against a due diligence checklist.
+Type a question, use **Dictate** to review a transcript before sending, or use **Voice chat** to ask aloud and hear the reply. The source inspector shows the excerpts behind references such as `[S1]`. The app checks whether each reference maps to a supplied source. Readers can open the passage to assess whether it supports the claim. Reports export as PDF or Markdown.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    Typed["Typed question"] --> UI["Browser and Streamlit interface"]
-    Mic["Microphone via MediaRecorder"] --> Audio["Audio over /voice WebSocket"]
-    Audio --> STT["Groq Whisper transcription"]
-    STT --> UI
-    UI --> Agent["Python research orchestrator"]
-
-    Agent -->|New or fresh Web search| Web["Query decomposition, Tavily search, and ranking"]
-    Agent -->|Web follow-up| Retrieve["Semantic passage retrieval"]
-    Web -->|Index selected sources| Index[("Session ChromaDB index")]
-    Index --> Retrieve
-    Agent -->|Papers| Papers["Crossref lookup or current paper excerpts"]
-    Agent -->|My PDF| PDF["pypdf extraction and page retrieval"]
-
-    Web --> Evidence["Selected source excerpts"]
-    Retrieve --> Evidence
-    Papers --> Evidence
-    PDF --> Evidence
-    Evidence --> Generate["Groq GPT-OSS via LangChain"]
-    Generate --> Citations["Citation ID and link validation"]
-    Citations --> Reply["Written answer and source inspector"]
-    Reply --> Export["PDF and Markdown exports"]
-    Reply --> TTS["Optional browser speech synthesis"]
+    A["Typed question"] --> D["Research agent"]
+    B["Recorded question"] --> C["Starlette WebSocket and Groq Whisper"]
+    C --> D
+    D -->|Web search| E["Tavily search and source ranking"]
+    E -->|Index ranked passages| F[("Session ChromaDB")]
+    D -->|Web follow-up| G["Semantic retrieval"]
+    F --> G
+    D -->|Papers| H["Crossref and current paper excerpts"]
+    D -->|My PDF| I["PDF extraction and page retrieval"]
+    E --> J["Selected source excerpts"]
+    G --> J
+    H --> J
+    I --> J
+    J --> K["GPT-OSS via LangChain and Groq"]
+    K --> L["Citation validation"]
+    L --> M["Streamlit answer and source inspector"]
+    M --> N["PDF and Markdown export"]
+    M --> O["Optional browser speech playback"]
 ```
 
-- **Application and transport** use Streamlit for the interface and Starlette for the same-origin `/voice` WebSocket.
-- **Generation** uses GPT-OSS 120B through LangChain’s `ChatGroq`, with GPT-OSS 20B as a fallback. The selected excerpts appear in both the generation prompt and the source inspector.
-- **Retrieval** uses ChromaDB with ONNX `all-MiniLM-L6-v2` embeddings. The in-memory collections are scoped to individual sessions.
-- **Citation validation** maps inline references such as `[S1]` to the evidence supplied for that answer. It flags unknown references. Claim-level support still requires reading the cited passage.
-
-## Voice and session handling
-
-- **Dictate** transcribes a recording into the composer so you can edit it before sending.
-- **Voice chat** submits the transcript and reads the answer summary aloud. Under **Settings → Assistant voice**, you can choose and preview the voices available in your browser.
-- The browser streams recording chunks over the WebSocket on HTTPS or localhost. Groq Whisper Large V3 Turbo transcribes the recording after the turn ends. Each recording is capped at one minute and 4 MiB. When the app runs without the custom route, the browser sends the completed recording through Streamlit.
-- Chat context, source excerpts, and the retrieval index live in the current session. Refreshing or selecting **New topic** starts a fresh conversation. Groq receives the completed audio for transcription and selected passages for answer generation.
-- PDF uploads support unlocked, text-based documents up to 10 MB, 150 pages, and 600,000 extracted characters. Scans require OCR before upload.
+- **Generation** uses GPT-OSS 120B, with GPT-OSS 20B as a fallback. The model receives the same source excerpts shown in the interface.
+- **Retrieval** uses ChromaDB with ONNX `all-MiniLM-L6-v2` embeddings. The app keeps the index, messages, and source excerpts in memory for the current session. Select **New topic** or refresh the page to start fresh.
+- **Voice** streams microphone chunks over a same-origin WebSocket on HTTPS or localhost. Whisper Large V3 Turbo transcribes the completed recording. Browser speech synthesis reads replies using the selected voice.
+- **PDF input** supports unlocked, text-based files up to 10 MB and 150 pages, with a limit of 600,000 extracted characters. Scanned documents require OCR before upload.
 
 ## Run locally
 
@@ -67,33 +55,17 @@ source venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Create a local `.env` file with the server credentials.
-
-```dotenv
-GROQ_API_KEY=your_groq_key
-TAVILY_API_KEY=your_tavily_key
-```
-
-Groq powers generated answers and speech transcription. Tavily is required for Web searches. Papers and My PDF can show source previews when the Groq key is missing. Browser speech playback uses the device’s available voices.
+Create a local `.env` file with `GROQ_API_KEY` for generation and transcription and `TAVILY_API_KEY` for web search. Keep this file outside version control.
 
 ```bash
 python -m streamlit run server.py
 ```
 
-Open [localhost:8501](http://localhost:8501/) and grant microphone permission when using voice input.
+Open [localhost:8501](http://localhost:8501/).
 
-## Deployment
+## Evaluation
 
-The live Hugging Face Space uses the repository’s Dockerfile and serves the app on port `7860`. When `main` is updated, GitHub Actions adds the Space configuration to the deploy copy of this README and uploads the release. The workflow reads `HF_TOKEN` from GitHub Actions secrets. The running Space reads `GROQ_API_KEY` and `TAVILY_API_KEY` from its Space secrets.
-
-To run the same container locally with the `.env` file:
-
-```bash
-docker build -t researchmind .
-docker run --rm -p 7860:7860 --env-file .env researchmind
-```
-
-## Tests and evaluation
+On a ten-question synthetic PDF fixture, semantic retrieval returned the labelled page first for **10 of 10 questions**, compared with **8 of 10** for keyword retrieval. The fixture measures passage retrieval. Answer accuracy and whether each citation supports its claim require separate evaluation. See the [results and failure cases](evaluation/RESULTS.md).
 
 ```bash
 python -m pip install pytest
@@ -102,15 +74,23 @@ python -m evaluation.benchmark
 python -m evaluation.benchmark --semantic
 ```
 
-The tests cover research routing, citation mapping, PDF extraction and export, and voice transcription and transport. The benchmark compares PDF passage retrieval against labelled examples. The semantic run may download the MiniLM model on first use. Results, failure cases, and evaluation limits are documented in [evaluation/RESULTS.md](evaluation/RESULTS.md).
+The first semantic run may download the MiniLM embedding model.
 
-## Repository layout
+## Deployment
 
-| Path | Responsibility |
+A GitHub Actions workflow publishes updates from `main` to the [Docker-based Hugging Face Space](https://huggingface.co/spaces/agarwallabulbul/ResearchMind). It uses the repository’s `HF_TOKEN` secret. Set `GROQ_API_KEY` and `TAVILY_API_KEY` in the Space settings.
+
+```bash
+docker build -t researchmind .
+docker run --rm -p 7860:7860 --env-file .env researchmind
+```
+
+## Code map
+
+| Location | Responsibility |
 | --- | --- |
-| [`app.py`](app.py) and [`server.py`](server.py) | Streamlit application and WebSocket entry point |
-| [`agent/`](agent/) | Query routing, source ranking, answer generation, and citation validation |
-| [`utils/`](utils/) and [`vector_store/`](vector_store/) | Search integrations, PDF passage retrieval, and session vector index |
-| [`voice/`](voice/) and [`ui/`](ui/) | Voice recording, transcription, playback controls, and interface |
-| [`output/`](output/) | PDF report rendering |
-| [`tests/`](tests/) and [`evaluation/`](evaluation/) | Automated tests and retrieval benchmarks |
+| [`app.py`](app.py) and [`server.py`](server.py) | Streamlit interface and WebSocket entry point |
+| [`agent/`](agent/) | Research routing, ranking, generation, and citation checks |
+| [`utils/`](utils/) and [`vector_store/`](vector_store/) | Search integrations, PDF retrieval, and the session index |
+| [`voice/`](voice/) | Recording controls, transcription, and playback |
+| [`tests/`](tests/) and [`evaluation/`](evaluation/) | Regression tests, benchmarks, and results |
